@@ -4,12 +4,14 @@ import { createRequire } from 'node:module';
 import { align, toHira } from '../src/core/ruby.ts';
 import { chunker, type Token } from './chunk.ts';
 import { withCounts } from './count.ts';
+import { ROLES } from '../src/data/types.ts';
 
 export interface Furi { markup: string; unsure: string[]; auto: [word: string, reading: string][] }
 /** 字典裡的舊寫法或不合這裡用法的讀音 */
 const FIX: Record<string, Record<string, string>> = { 預: { あづ: 'あず' }, 後: { のち: 'あと' }, 私: { わたくし: 'わたし' }, 日本: { にっぽん: 'にほん' } };
 const BASE = /[\p{Script=Han}々〆0-9０-９A-Za-z]/u;
-const SRC = /([\p{Script=Han}々〆0-9０-９A-Za-z]+)\[([^\]]+)\]|\^([^/{}|]+)|([/{}])|([\s\S])/gu;
+/** ^功能 後面可以直接接下文：作るのに^目的手間が。長的先比，免得 主題 只比到 主 */
+const SRC = new RegExp(`([\\p{Script=Han}々〆0-9０-９A-Za-z]+)\\[([^\\]]+)\\]|\\^(${[...ROLES].sort((a, b) => b.length - a.length).join('|')})|([/{}])|([\\s\\S])`, 'gu');
 
 export async function loadFuri(): Promise<(src: string) => Furi> {
   const require = createRequire(import.meta.url);

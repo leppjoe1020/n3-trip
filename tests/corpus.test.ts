@@ -37,6 +37,35 @@ describe('自動標讀音', async () => {
   });
 });
 
+describe('自動標助詞功能：拆句畫面會照著解釋，標錯等於教錯', async () => {
+  const furi = await loadFuri();
+  const roles = (src: string) => Object.fromEntries(parse(furi(src).markup).map(c => [c.text.replace(/[、。？！]+$/, ''), c.role]));
+  it.each([
+    ['近くにコンビニがあります。', '近くに', '地點'], // に＋存在，不是「在哪裡做」
+    ['五時までに戻ります。', '五時までに', '期限'],
+    ['荷物を取りに来ました。', '取りに', '目的'],
+    ['友達に会いました。', '友達に', '對象'],
+    ['先に行ってください。', '先に', undefined], // 副詞，不是到達點
+    ['わざとではないんです。', 'わざとでは', undefined], // ではない 的 は 不是主題
+    ['二時間も待ちました。', '二時間も', '強調'],
+    ['生徒を三キロ歩かせました。', '生徒を', '受詞'],
+    ['公園を歩きました。', '公園を', '經過'],
+    ['財布を落としたんですが、届いていませんか。', '落としたんですが', '前言'],
+    ['部屋は狭いですが、きれいです。', '狭いですが', '轉折'],
+    ['もしかすると、雪かもしれません。', 'もしかすると', undefined],
+  ])('%s', (src, chunk, role) => {
+    const r = roles(src);
+    expect(Object.keys(r)).toContain(chunk);
+    expect(r[chunk]).toBe(role);
+  });
+  it('語尾、引號不會被切開', () => {
+    const cut = (s: string) => parse(furi(s).markup).map(c => c.text);
+    expect(cut('すっげえ楽しかった。')[0]).toBe('すっげえ');
+    expect(cut('「熊に注意」と書いてあります。')).toContain('注意」と');
+    expect(cut('すみませんが、確認してください。')[0]).toBe('すみませんが、');
+  });
+});
+
 describe('新卡順序', () => {
   const tag = new Map(builtinCards.map(c => [c.id, c.grammar_tag]));
   it('每張剛好一次，相近的字不會擠在一起', () => {
