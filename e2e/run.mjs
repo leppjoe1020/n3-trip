@@ -365,6 +365,14 @@ await test('模擬考：計時、中途離開接著做、交卷後看得到範�
   await p.waitForSelector('text=沒有作答');
   await go(p, 'exam');
   await p.waitForSelector('a[href="#exam-m1-result"]');
+  await go(p, 'exam-m1-read');
+  await p.getByRole('button', { name: '開始計時' }).tap();
+  for (const n of [13, 15, 18]) {
+    await p.getByRole('button', { name: new RegExp(`^第 ${n} 題`) }).tap();
+    await p.waitForSelector(`text=${n}／20`);
+    ok(await p.locator('.paper .jp').count() > 0, `第 ${n} 題要看得到文章`);
+    eq([await p.locator('main rt').count(), await p.locator('main button.chunk').count()], [0, 0], `第 ${n} 題的文章不標假名，也不能偷看`);
+  }
 });
 
 await test('首頁：題目不夠時說不準；夠了就估得出範圍，還會說差在哪', PHONE, async ctx => {

@@ -166,7 +166,7 @@ function Ask({ q, pick, onPick, onNext, last }: { q: MockQ; pick: number | null;
   const it = q.p.questions[q.n];
   return (
     <div className="paper grid items-start gap-4 lg:grid-cols-[1.1fr_1fr]" style={lineVar('read')}>
-      <div className="grid gap-4">{q.p.docs.map((d, i) => <Doc key={i} p={q.p} d={d} lit={() => []} zh={false} onPeek={() => {}} />)}</div>
+      <div className="grid gap-4">{q.p.docs.map((d, i) => <Doc key={i} p={q.p} d={d} lit={() => []} zh={false} onPeek={() => {}} exam />)}</div>
       <Panel>
         <h2 className="text-lg font-bold"><JP src={it.ask} mode="blind" /></h2>
         <Options x={{ type: 'bunpo', options: it.options }} pick={pick} show={false} onPick={onPick} mode="blind" />

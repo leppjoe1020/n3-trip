@@ -248,14 +248,15 @@ function Words({ p, peeked }: { p: Passage; peeked: ReadonlySet<string> }) {
 
 /* ───────────── 各種版面 ───────────── */
 
-interface DocProps { p: Passage; d: PassageDoc; lit: (l: PassageLine) => number[]; zh: boolean; onPeek: (c: Chunk) => void }
+/** exam：考試中不標讀音，也不能點詞塊偷看 */
+interface DocProps { p: Passage; d: PassageDoc; lit: (l: PassageLine) => number[]; zh: boolean; onPeek: (c: Chunk) => void; exam?: boolean }
 
-function Line({ p, l, cell = 0, lit, zh, onPeek, className = '' }: Omit<DocProps, 'd'> & { l: PassageLine; cell?: number; className?: string }) {
+function Line({ p, l, cell = 0, lit, zh, onPeek, exam = false, className = '' }: Omit<DocProps, 'd'> & { l: PassageLine; cell?: number; className?: string }) {
   const on = lit(l);
   const canSay = !!useSpeech().voices; // 文章沒有內建音檔，有日語語音的裝置才能聽
   return (
     <div id={cell ? undefined : `${p.id}-${l.id}`} className={`line ${className}`} style={on.length ? ({ '--key': `var(--mark-${on.at(-1)})` } as CSSProperties) : undefined}>
-      <JP src={l.jp[cell]} peek onPeek={onPeek} />
+      <JP src={l.jp[cell]} {...(exam ? { mode: 'blind' as const } : { peek: true, onPeek })} />
       {on.length > 0 && l.kind !== 't' && <Tag on={on} />}
       {zh && l.kind !== 't' && <p className="text-sm leading-relaxed text-sub">{l.zh}{canSay && <Speak src={l.jp[0]} className="ml-1 inline-flex min-h-10 min-w-10 items-center justify-center align-middle text-ink" />}</p>}
     </div>
@@ -265,7 +266,8 @@ const Tag = ({ on }: { on: number[] }) => <span className="ml-1 whitespace-nowra
 
 export function Doc(o: DocProps) {
   const { d, p } = o;
-  const from = <span><JP src={d.from} /></span>;
+  const mode = o.exam ? 'blind' as const : undefined;
+  const from = <span><JP src={d.from} mode={mode} /></span>;
   /** 連續的條列、表格列併成一組 */
   const groups: PassageLine[][] = [];
   for (const l of d.lines) {
@@ -303,7 +305,7 @@ export function Doc(o: DocProps) {
       <article className="rounded-sign border border-rule bg-panel">
         <dl lang="ja" className="grid grid-cols-[auto_1fr] gap-x-3 border-b border-rule px-4 py-2 text-sm">
           <dt className="text-sub">差出人</dt><dd>{from}</dd>
-          <dt className="text-sub">件名</dt><dd className="font-bold"><JP src={p.title} /></dd>
+          <dt className="text-sub">件名</dt><dd className="font-bold"><JP src={p.title} mode={mode} /></dd>
         </dl>
         <div className="grid gap-2 p-4">{body}</div>
       </article>
