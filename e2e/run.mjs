@@ -352,6 +352,8 @@ await test('模擬考：計時、中途離開接著做、交卷後看得到範�
   eq(await p.locator('main rt').count(), 0, '考試中不標假名');
   for (let i = 0; i < 3; i++) { await p.locator('main ol button').nth(1).tap(); await p.getByRole('button', { name: '下一題' }).tap(); }
   await p.waitForSelector('text=4／18');
+  // 草稿是非同步寫進資料庫的，等它真的寫好才重新整理
+  for (let i = 0; i < 40 && (await table(p, 'kv')).find(x => x.key === 'mockDraft')?.value['m1.vocab']?.at !== 3; i++) await p.waitForTimeout(50);
   await p.reload();
   await p.getByRole('button', { name: /接著做/ }).tap();
   await p.waitForSelector('text=4／18');
