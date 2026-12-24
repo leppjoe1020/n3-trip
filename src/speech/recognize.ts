@@ -1,4 +1,6 @@
 // 語音辨識：只當打字的替代，不拿來評發音。iPhone 上不穩定，所以不開。
+import { isIOS } from '../ui/platform.ts';
+
 type Ctor = new () => {
   lang: string; interimResults: boolean; maxAlternatives: number; continuous: boolean;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
@@ -11,8 +13,7 @@ const get = (): Ctor | undefined => {
   const w = window as unknown as { SpeechRecognition?: Ctor; webkitSpeechRecognition?: Ctor };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition;
 };
-const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-export const canListen = () => !!get() && !isApple();
+export const canListen = () => !!get() && !isIOS();
 
 const HELP: Record<string, string> = {
   'not-allowed': '瀏覽器擋住了麥克風，改成允許後再試，或直接打字。',

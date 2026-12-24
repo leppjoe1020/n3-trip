@@ -46,9 +46,10 @@ export function App() {
     const refresh = () => void jaVoices(0);
     globalThis.speechSynthesis?.addEventListener?.('voiceschanged', refresh);
     const first = () => unlockAudio();
-    // 用 capture 搶在按鈕自己的處理之前解鎖；click 在每個瀏覽器都算使用者操作，pointerup 在舊版 Safari 不算
-    addEventListener('click', first, { once: true, capture: true });
-    addEventListener('keydown', first, { once: true, capture: true });
+    // 用 capture 搶在按鈕自己的處理之前解鎖；click 在每個瀏覽器都算使用者操作，pointerup 在舊版 Safari 不算。
+    // 一直掛著：iPhone 切到別的 App 再回來，要重新解鎖一次
+    addEventListener('click', first, { capture: true });
+    addEventListener('keydown', first, { capture: true });
     return () => {
       globalThis.speechSynthesis?.removeEventListener?.('voiceschanged', refresh);
       removeEventListener('click', first, { capture: true });
@@ -68,7 +69,7 @@ export function App() {
         </p>
       )}
       <Boundary key={page}>
-        <main className={page === 'home' ? 'pb-20 md:pb-6' : 'mx-auto w-full max-w-[1080px] px-4 pb-28 sm:px-6 md:pb-14'}>
+        <main className={page === 'home' ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-6' : 'safe-x mx-auto w-full max-w-[1080px] pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-14'}>
           <Suspense fallback={<p className="p-6 text-sub">進站中</p>}>
             {page === 'home' && <Home />}
             {page === 'warmup' && <Warmup />}
@@ -91,8 +92,18 @@ function Update() {
   useEffect(() => {
     const update = registerSW({
       onNeedRefresh: () => setApply(() => () => void update(true)),
-      // 裝到主畫面後可能好幾天不關，所以每小時主動問一次有沒有新版
-      onRegisteredSW: (_url, r) => { if (r) setInterval(() => void r.update().catch(() => {}), 3_600_000); },
+      // 裝到主畫面後可能好幾天不關，所以每次回到畫面都問一次有沒有新版，最多每半小時一次
+      onRegisteredSW: (_url, r) => {
+        if (!r) return;
+        let last = Date.now();
+        const ask = () => {
+          if (document.visibilityState !== 'visible' || Date.now() - last < 1_800_000) return;
+          last = Date.now();
+          void r.update().catch(() => {});
+        };
+        document.addEventListener('visibilitychange', ask);
+        setInterval(ask, 1_800_000);
+      },
     });
   }, []);
   if (!apply) return null;

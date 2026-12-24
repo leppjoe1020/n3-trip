@@ -8,6 +8,14 @@
     <meta name="theme-color" content="#0e2636" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon-180.png" />
+    <!-- iPhone 主畫面版。狀態列用 default：網頁從狀態列下面開始，不會被瀏海擋到。
+         black-translucent 在 iOS 26、27 會讓底部留一條網頁畫不到的空白（WebKit 313800） -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="N3 獨旅線" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="format-detection" content="telephone=no" />
+    <!-- splash -->
   </head>
   <body>
     <div id="root"></div>

@@ -12,7 +12,7 @@ const ITEMS: { page: Page; zh: string; icon: ReactNode }[] = [
 /** 手機在下方，寬螢幕接在狀態列下面 */
 export function Nav({ page }: { page: Page }) {
   return (
-    <nav aria-label="主要頁面" className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-panel pb-[env(safe-area-inset-bottom)] md:static md:border-b md:border-t-0">
+    <nav aria-label="主要頁面" className="bottom-nav fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-panel px-[env(safe-area-inset-left)] pb-[env(safe-area-inset-bottom)] md:static md:border-b md:border-t-0 md:pb-0">
       <ul className="mx-auto grid max-w-[1080px] grid-cols-5 md:flex md:gap-1 md:px-4">
         {ITEMS.map(i => (
           <li key={i.page}>

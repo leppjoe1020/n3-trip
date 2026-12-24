@@ -79,10 +79,13 @@
 }
 
 @layer base {
-  html { background: var(--ground); -webkit-text-size-adjust: 100%; scroll-padding-top: 5rem; }
-  body { background: var(--ground); color: var(--ink); font-family: var(--font-sans); line-height: 1.65; margin: 0; overflow-wrap: anywhere; }
+  html { background: var(--ground); -webkit-text-size-adjust: 100%; scroll-padding-top: 5rem; -webkit-tap-highlight-color: transparent; }
+  body { background: var(--ground); color: var(--ink); font-family: var(--font-sans); line-height: 1.65; margin: 0; padding-top: var(--sat, 0px); overflow-wrap: anywhere; }
   :lang(ja) { font-family: var(--font-ja); line-break: strict; }
   button, [role='button'], summary, label { cursor: pointer; }
+  /* 連點不放大、長按不跳選單；日文句子仍然可以長按選字查字典 */
+  a, button, summary, label, input, select { touch-action: manipulation; }
+  nav a, .btn, .segment > button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   button:disabled { cursor: default; }
   :focus-visible { outline: 3px solid var(--tactile); outline-offset: 2px; box-shadow: 0 0 0 2px var(--ink); }
   h1:focus-visible { outline: none; box-shadow: none; } /* 換頁時由程式聚焦，只給螢幕報讀器用 */
@@ -93,6 +96,13 @@
 }
 
 @layer components {
+  /* 左右留白至少 16 px；手機橫放時讓開瀏海 */
+  .safe-x { padding-left: max(1rem, env(safe-area-inset-left)); padding-right: max(1rem, env(safe-area-inset-right)); }
+  @media (min-width: 40rem) { .safe-x { padding-left: max(1.5rem, env(safe-area-inset-left)); padding-right: max(1.5rem, env(safe-area-inset-right)); } }
+  /* 滑卡片的區域撐滿整個螢幕寬，才接得住從邊緣開始的手指 */
+  .full-x { overflow-x: clip; } /* 滑出去的卡片不要把頁面撐寬 */
+  @media (pointer: coarse) { .full-x { margin-inline: calc(50% - 50vw); padding-inline: calc(50vw - 50%); } }
+
   /* 日文句子：有讀音時行距固定，切換標註不會跳動 */
   .jp { line-height: 2.05; word-break: keep-all; }
   .jp .chunk { display: inline-block; max-width: 100%; }
@@ -121,6 +131,19 @@
   .segment > button { min-width: 40px; min-height: 40px; padding: 0 0.7rem; font-size: 0.85rem; font-weight: 500; white-space: nowrap; }
   .segment > button + button { border-left: 1.5px solid currentColor; }
   .segment > button[aria-pressed='true'] { font-weight: 700; }
+}
+
+/* ── 從主畫面打開時，像 App 一樣 ── */
+@media (display-mode: standalone) {
+  /* 有些 iOS 版本會在最底下留一條網頁畫不到的空白，顏色跟導覽列一樣就看不出來 */
+  html { background: var(--panel); overscroll-behavior-y: none; }
+  body { min-height: 100%; }
+}
+/* 網頁蓋到狀態列底下時（少數 iOS 版本），用一條同色的底墊住時間和電量 */
+body::before { content: ''; position: fixed; inset: 0 0 auto; z-index: 40; height: var(--sat, 0px); background: var(--lcd); }
+/* 打字時收起下方導覽列，免得浮在鍵盤上面擋住輸入框 */
+@media (pointer: coarse) and (max-width: 47.99rem) {
+  body:has(:is(textarea, input:not([type='range'], [type='date'], [type='file'])):focus) .bottom-nav { visibility: hidden; }
 }
 
 /* ── 動作：只回應使用者的操作 ── */

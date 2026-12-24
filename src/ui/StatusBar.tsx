@@ -27,8 +27,8 @@ export function StatusBar() {
   const nth = Math.min(setsPerDay, Math.floor(day.seconds / SET_SECONDS) + 1);
 
   return (
-    <div className="sticky -top-12 z-30 bg-lcd text-lcd-ink md:top-0">
-      <div className="mx-auto grid max-w-[1080px] grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6 md:grid-cols-[minmax(15rem,1fr)_auto_auto_auto] md:gap-x-7">
+    <div className="sticky top-[calc(var(--sat,0px)-3rem)] z-30 bg-lcd text-lcd-ink md:top-[var(--sat,0px)]">
+      <div className="safe-x mx-auto grid max-w-[1080px] grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 py-2 md:grid-cols-[minmax(15rem,1fr)_auto_auto_auto] md:gap-x-7">
         <a href="#home" className="flex min-h-10 min-w-0 flex-col justify-center no-underline" aria-label={`回首頁。今天第 ${nth} 份，已經練習 ${clock(day.seconds)}`}>
           <span className="flex items-baseline justify-between gap-3 text-sm font-medium">
             <span className="whitespace-nowrap">今天第 {nth}／{setsPerDay} 份</span>

@@ -11,5 +11,4 @@ if (typeof window !== 'undefined') {
 }
 export const useInstall = () => useSyncExternalStore(f => (subs.add(f), () => void subs.delete(f)), () => event, () => null);
 export const install = async () => { await event?.prompt(); event = null; emit(); };
-export const isInstalled = () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-export const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export { isIOS, isInstalled } from './platform.ts';

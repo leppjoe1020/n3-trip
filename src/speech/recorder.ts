@@ -1,13 +1,20 @@
 // 跟讀錄音。錄音只留在這個分頁的記憶體，不上傳也不存檔。
+import { isInstalled, isIOS, isWebKit } from '../ui/platform.ts';
+import { audioSession } from './speak.ts';
+
 export type MicError = 'denied' | 'missing' | 'busy' | 'unsupported';
-export const MIC_HELP: Record<MicError, string> = {
-  denied: import.meta.env.MODE === 'single'
+const denied = () =>
+  import.meta.env.MODE === 'single'
     ? '這個預覽頁拿不到麥克風。照樣跟讀，再用下面的檢查表自評。'
-    : '瀏覽器擋住了麥克風。點網址列旁的圖示，把麥克風改成允許，再試一次。',
+    : isIOS()
+      ? isInstalled() ? '麥克風被擋住了。關掉這個 App 再打開，跳出詢問時選「允許」。' : '麥克風被擋住了。點網址列左邊的圖示、網站設定，把麥克風改成允許，再試一次。'
+      : '瀏覽器擋住了麥克風。點網址列旁的圖示，把麥克風改成允許，再試一次。';
+const MIC_HELP: Record<Exclude<MicError, 'denied'>, string> = {
   missing: '找不到麥克風。接上耳機麥克風，或改用手機練習。',
   busy: '麥克風正被別的程式使用。關掉視訊或錄音軟體後再試一次。',
   unsupported: '這個瀏覽器不能錄音。你可以照樣跟讀，再用檢查表自評。',
 };
+export const micHelp = (e: MicError) => (e === 'denied' ? denied() : MIC_HELP[e]);
 
 export interface TakeAnalysis {
   /** 開口到收尾，秒 */
@@ -60,15 +67,23 @@ export interface Recording {
 export async function record(): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw 'unsupported' satisfies MicError;
   let stream: MediaStream;
+  // iPhone 在「播放」模式下不給錄音，先還原；拿到麥克風後再切成邊錄邊播，接藍牙耳機時才不會跑掉
+  audioSession('auto');
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
   } catch (e) {
+    audioSession('playback');
     const name = (e as DOMException)?.name;
     throw (name === 'NotFoundError' || name === 'OverconstrainedError' ? 'missing' : name === 'NotReadableError' || name === 'AbortError' ? 'busy' : 'denied') satisfies MicError;
   }
-  const release = () => stream.getTracks().forEach(t => t.stop());
-  // Safari 只錄 mp4，Chrome 和 Firefox 用 webm
-  const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t));
+  audioSession('play-and-record');
+  const release = () => {
+    stream.getTracks().forEach(t => t.stop());
+    audioSession('playback'); // 不切回來，之後的聲音會從聽筒小聲地出來
+  };
+  // Safari 錄 mp4 最穩（新版也會說支援 webm，但不一定解得開），Chrome 和 Firefox 用 webm
+  const types = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'];
+  const type = (isWebKit() ? ['audio/mp4', ...types] : types).find(t => MediaRecorder.isTypeSupported(t));
   let rec: MediaRecorder;
   try {
     rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);

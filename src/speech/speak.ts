@@ -3,6 +3,7 @@
 import { parse, plain, speakText } from '../core/ruby.ts';
 import { chunkMoras } from '../core/prosody.ts';
 import type { Markup } from '../data/types.ts';
+import { isWebKit } from '../ui/platform.ts';
 
 export type Layer = 'local' | 'cloud' | 'file' | 'text';
 export interface Spoken {
@@ -34,32 +35,69 @@ export const speechStore = { get: () => state, subscribe: (f: () => void) => (su
 
 const synth = () => (typeof globalThis.speechSynthesis === 'undefined' ? null : globalThis.speechSynthesis);
 
-/* ── 解鎖：iOS 要在點擊當下先出過聲，之後程式才能自己播 ── */
+/** 設定裡選這個，就一律播內建音檔，不用系統語音 */
+export const FILE_VOICE = 'file';
+
+/* ── iPhone 的聲音要先過三關 ──
+   1. 第一次出聲必須在點擊的當下發生，之後程式才能自己播。
+   2. 切到別的 App 再回來，朗讀引擎可能卡在「排隊中」，要清空佇列才會動。
+   3. 用過麥克風之後，聲音會改走聽筒，要自己切回喇叭。 */
+type SessionType = 'auto' | 'playback' | 'play-and-record';
+export function audioSession(type: SessionType) {
+  const a = (globalThis.navigator as { audioSession?: { type: string } } | undefined)?.audioSession; // 只有 Safari 有
+  try { if (a && a.type !== type) a.type = type; } catch { /* 不給改就照瀏覽器預設 */ }
+}
+
 const SILENCE = 'data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA==';
 let player: HTMLAudioElement | null = null;
-let unlocked = false;
+let primed = false;
+/** 每次點擊都會呼叫；已經解鎖過就什麼都不做。從背景回來後會再解鎖一次 */
 export function unlockAudio() {
-  if (unlocked) return;
-  unlocked = true;
+  if (primed) return;
+  primed = true;
+  audioSession('playback');
   player ??= new Audio();
+  // 靜音播放就能解鎖，而且不會打斷正在放的音樂
+  player.muted = true;
   player.src = SILENCE;
-  player.play().catch(() => {});
+  player.play().catch((e: unknown) => { if ((e as DOMException)?.name === 'NotAllowedError') primed = false; });
+  // 空字串不會出聲，但 iOS 會記住「使用者同意朗讀」
   const s = synth();
-  if (!s || s.speaking) return;
-  const u = new SpeechSynthesisUtterance('あ');
-  u.volume = 0;
-  u.rate = 2;
-  u.lang = 'ja-JP';
-  s.speak(u);
+  if (s && !s.speaking) s.speak(new SpeechSynthesisUtterance(''));
+}
+
+/** 離開畫面：iOS 會把聲音掐斷，而且不給任何事件。自己先停乾淨，才不會有流程一直等下去 */
+export function sleep() {
+  stop();
+  synth()?.cancel();
+}
+/** 回到畫面：清掉卡住的佇列，並重新給引擎機會 */
+export function wake() {
+  primed = false;
+  strikes = 0;
+  deadUntil = 0;
+  const s = synth();
+  if (!s) return;
+  s.cancel();
+  s.resume?.();
+  cancelledAt = Date.now();
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? sleep() : wake()));
+  addEventListener('pagehide', sleep);
+  addEventListener('pageshow', e => { if (e.persisted) wake(); });
 }
 
 /* ── 語音清單 ── */
 const isJa = (v: SpeechSynthesisVoice) => /^ja([-_]|$)/i.test(v.lang); // Android 會回傳 ja_JP
-const NOVELTY = /Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley/; // iOS 的趣味語音，音調不準
+const NOVELTY = /Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley|eloquence/; // iOS 的趣味語音，音調不準
 const NATURAL = /natural|neural|premium|enhanced|siri/i;
 
-const score = (v: SpeechSynthesisVoice) =>
-  (v.voiceURI === prefs.voiceURI ? 100 : 0) + (NATURAL.test(v.name) ? 10 : 0) + (v.localService ? 5 : 0) - (NOVELTY.test(v.name) ? 20 : 0);
+/** 名稱會翻成系統語言，voiceURI 不會，所以兩個都看 */
+const score = (v: SpeechSynthesisVoice) => {
+  const id = `${v.name} ${v.voiceURI}`;
+  return (v.voiceURI === prefs.voiceURI ? 100 : 0) + (NATURAL.test(id) ? 10 : 0) + (v.localService ? 5 : 0) - (NOVELTY.test(id) ? 20 : 0);
+};
 
 let searched = false; // 等過一次還是沒有，之後就不再每句都等 1.5 秒
 
@@ -81,12 +119,23 @@ export async function jaVoices(timeout = searched ? 0 : 1500): Promise<SpeechSyn
 /* ── 一句話的三種唸法 ── */
 let ticket = 0;
 let cancelledAt = 0;
-let deadUntil = 0; // 引擎叫了不出聲：接下來 5 分鐘直接用備援，不要每句都等逾時
-let holding: SpeechSynthesisUtterance | null = null; // 留著參照：Chrome 會把沒人引用的 utterance 回收，onend 就不來了
+let warm = false; // 引擎這次開站後出過聲了嗎。第一次要載入聲音，比較慢
+let strikes = 0; // 連續幾次叫了不出聲
+let deadUntil = 0; // 引擎沒反應：先用備援，過一陣子再試，不要每句都等逾時
+const PENALTY = [20_000, 60_000, 300_000];
+let holding: SpeechSynthesisUtterance | null = null; // 留著參照：沒人引用的 utterance 會被回收，onend 就不來了
 type Outcome = 'ok' | 'fail' | 'cut' | 'dead';
 const wait = (ms: number) => new Promise<void>(ok => setTimeout(ok, ms));
 
-function utter(text: string, voice: SpeechSynthesisVoice, rate: number, mine: number, moras: number, began: () => void): Promise<Outcome> {
+/** 剛取消上一句就馬上開口，新的一句會收不到事件，甚至被吃掉。Safari 要隔久一點 */
+async function settle(mine: number) {
+  const s = synth();
+  const gap = cancelledAt + (isWebKit() ? 180 : 60) - Date.now();
+  if (gap > 0) await wait(gap);
+  for (let i = 0; i < 12 && mine === ticket && s?.speaking; i++) await wait(30);
+}
+
+function utter(text: string, voice: SpeechSynthesisVoice, rate: number, mine: number, moras: number, patience: number, began: () => void): Promise<Outcome> {
   const s = synth()!;
   return new Promise(done => {
     const u = new SpeechSynthesisUtterance(text);
@@ -95,17 +144,30 @@ function utter(text: string, voice: SpeechSynthesisVoice, rate: number, mine: nu
     u.rate = rate;
     holding = u;
     let guard: ReturnType<typeof setTimeout>;
+    let poll: ReturnType<typeof setInterval> | undefined;
+    const drop = () => { s.cancel(); cancelledAt = Date.now(); };
     const finish = (r: Outcome) => {
       clearTimeout(guard);
+      clearInterval(poll);
       if (holding === u) holding = null;
       done(mine === ticket ? r : 'cut');
     };
-    // 有些環境呼叫後沒聲音也不報錯：2.5 秒沒開始就放棄；開始後太久沒結束也放行，流程才不會卡住
-    guard = setTimeout(() => { s.cancel(); finish('dead'); }, 2500);
+    // 有些環境呼叫後沒聲音也不報錯：等不到開始就放棄；開始後太久沒結束也放行，流程才不會卡住
+    guard = setTimeout(() => { drop(); finish('dead'); }, patience);
     u.onstart = () => {
       if (mine === ticket) began();
+      warm = true;
+      strikes = 0;
+      const t0 = Date.now();
+      const least = (moras / 9 / rate) * 500; // 至少該唸這麼久
       clearTimeout(guard);
-      guard = setTimeout(() => { s.cancel(); finish('ok'); }, (moras / 3 / rate) * 1000 + 4000);
+      guard = setTimeout(() => { drop(); finish('ok'); }, (moras / 3 / rate) * 1000 + 4000);
+      // iOS 偶爾不送 onend。引擎自己說沒在唸了，就當作唸完
+      let idle = 0;
+      poll = setInterval(() => {
+        idle = !s.speaking && !s.pending && Date.now() - t0 > least ? idle + 1 : 0;
+        if (idle >= 3) finish('ok');
+      }, 200);
     };
     u.onend = () => finish('ok');
     u.onerror = () => finish('fail'); // 被 stop() 打斷時 ticket 已經變了，finish 會自己改成 cut
@@ -127,40 +189,77 @@ const loadPack = (name: string) => {
 };
 
 const MP3_LEAD = 0.046; // mp3 編碼會在最前面多出約 46 毫秒
+const audioIndex = () => import('../data/audio-index.json').then(m => m.default as { packs: string[]; at: Record<string, number[]> });
+/** 這一句有沒有內建音檔 */
+const hasFile = async (text: string) => import.meta.env.MODE !== 'single' && text in (await audioIndex()).at;
+
+/** 用共用的播放器播一個網址。iPhone 只有解鎖過的那個播放器能自己出聲，所以全站都走這裡 */
+async function playSource(url: string, rate: number, mine: number, began: () => void, span?: { from: number; to: number }): Promise<Outcome> {
+  player ??= new Audio();
+  const p = player;
+  let watch: ReturnType<typeof setInterval> | undefined;
+  let guard: ReturnType<typeof setTimeout> | undefined;
+  const off = () => {
+    clearInterval(watch);
+    clearTimeout(guard);
+    p.onended = p.onpause = p.onerror = p.onplaying = p.onloadedmetadata = null;
+  };
+  try {
+    return await new Promise<Outcome>(done => {
+      const end = (r: Outcome) => done(mine === ticket ? r : 'cut');
+      p.onended = () => end('ok');
+      p.onerror = () => end('fail');
+      p.onplaying = () => {
+        clearTimeout(guard);
+        if (mine === ticket) began();
+        // 不是自己按停、也不是播完：來電、切到別的 App。沒有下文了，當作被打斷。
+        // 等到真的開始播才聽這個事件：上一句的 pause 會晚一百多毫秒才到，太早掛上去會被誤認
+        p.onpause = () => { if (mine !== ticket) done('cut'); else if (!p.ended) setTimeout(() => done('cut')); };
+        if (span) watch ??= setInterval(() => { if (p.currentTime >= span.to) { p.pause(); end('ok'); } }, 15);
+      };
+      guard = setTimeout(() => end('fail'), 5000);
+      p.muted = false;
+      p.src = url;
+      p.playbackRate = p.defaultPlaybackRate = rate;
+      const go = () => {
+        if (span) p.currentTime = span.from;
+        p.play().catch(() => end('fail'));
+      };
+      // Safari 要等讀到長度之後才能跳到中間；太久沒讀到就直接播
+      if (span && p.readyState < 1) {
+        const late = setTimeout(() => { p.onloadedmetadata = null; go(); }, 800);
+        p.onloadedmetadata = () => { clearTimeout(late); go(); };
+      } else go();
+    });
+  } finally {
+    off();
+  }
+}
 
 /** clip：只播整句裡的第 from 到 to 塊。索引裡存了每一塊的起訖毫秒 */
 async function playFile(text: string, rate: number, mine: number, began: () => void, clip?: { from: number; to: number }): Promise<Outcome> {
   if (import.meta.env.MODE === 'single') return 'fail'; // 單檔版沒有附音檔
-  const { default: index } = await import('../data/audio-index.json');
-  const at = (index.at as Record<string, number[]>)[text];
+  const index = await audioIndex();
+  const at = index.at[text];
   if (!at || (clip && at.length < 3 + clip.to * 2)) return 'fail';
   const buf = await loadPack(index.packs[at[0]]);
   if (!buf) return 'fail';
   if (mine !== ticket) return 'cut';
   const span = clip && { from: at[3 + clip.from * 2] / 1000 + MP3_LEAD, to: at[2 + clip.to * 2] / 1000 + MP3_LEAD + 0.02 };
   const url = URL.createObjectURL(new Blob([buf.slice(at[1], at[1] + at[2])], { type: 'audio/mpeg' }));
-  player ??= new Audio();
-  const p = player;
-  let watch: ReturnType<typeof setInterval> | undefined;
   try {
-    return await new Promise<Outcome>(done => {
-      p.onended = () => done(mine === ticket ? 'ok' : 'cut');
-      p.onpause = () => { if (mine !== ticket) done('cut'); };
-      p.onerror = () => done('fail');
-      p.onplaying = () => {
-        if (mine === ticket) began();
-        if (span) watch ??= setInterval(() => { if (p.currentTime >= span.to) { p.pause(); done(mine === ticket ? 'ok' : 'cut'); } }, 15);
-      };
-      p.src = url;
-      if (span) p.currentTime = span.from;
-      p.playbackRate = rate;
-      p.play().catch(() => done(mine === ticket ? 'fail' : 'cut'));
-    });
+    return await playSource(url, rate, mine, began, span);
   } finally {
-    clearInterval(watch);
-    p.onended = p.onpause = p.onerror = p.onplaying = null;
     URL.revokeObjectURL(url);
   }
+}
+
+/** 播自己的錄音 */
+export async function playRecording(url: string): Promise<void> {
+  stop();
+  const mine = ++ticket;
+  audioSession('playback');
+  await playSource(url, 1, mine, () => {});
 }
 
 export function stop() {
@@ -223,24 +322,28 @@ export async function say(src: Markup, { rate = 1, exact = false, key = src, onS
     return { layer, ms, cut };
   };
 
-  const voices = await jaVoices();
-  // 剛取消上一句就馬上開口，有些 Chrome 會把新的一句也吃掉，所以隔 60 毫秒
-  const gap = cancelledAt + 60 - Date.now();
-  if (gap > 0) await wait(gap);
+  audioSession('playback');
+  const whole = plain(clip?.whole ?? src);
+  const [voices, filed] = await Promise.all([jaVoices(), hasFile(whole).catch(() => false)]);
+  await settle(mine);
   if (mine !== ticket) return done('text', true);
   // 沒有網路就跳過雲端語音；其餘依分數一個一個試，最多試三個
-  const usable = Date.now() < deadUntil ? [] : voices.filter(v => v.localService || navigator.onLine).slice(0, 3);
+  const usable = Date.now() < deadUntil || (filed && prefs.voiceURI === FILE_VOICE) ? [] : voices.filter(v => v.localService || navigator.onLine).slice(0, 3);
   for (const v of usable) {
     let out: Outcome = 'ok';
     for (const part of sentences(speakText(chunks))) {
-      out = await utter(part, v, r, mine, moras, began);
+      out = await utter(part, v, r, mine, moras, !warm ? 2600 : filed ? 1300 : 2200, began);
+      if (out === 'dead' && !filed && !t0) { // 沒有音檔可退：多半是佇列卡住，清空後再給一次機會
+        await settle(mine);
+        if (mine === ticket) out = await utter(part, v, r, mine, moras, 1500, began);
+      }
       if (out !== 'ok') break;
     }
     if (out === 'ok') return done(v.localService ? 'local' : 'cloud');
-    if (out === 'cut') return done('text', true);
-    if (out === 'dead') { deadUntil = Date.now() + 300_000; break; } // 整個引擎沒反應，換聲音也沒用
+    if (out === 'cut' || mine !== ticket) return done('text', true);
+    if (out === 'dead') { deadUntil = Date.now() + PENALTY[Math.min(strikes++, PENALTY.length - 1)]; break; } // 整個引擎沒反應，換聲音也沒用
   }
-  const out = await playFile(plain(clip?.whole ?? src), r, mine, began, clip);
+  const out = await playFile(whole, r, mine, began, clip);
   return out === 'fail' ? done('text') : done('file', out === 'cut');
 }
 
@@ -249,7 +352,7 @@ export const sayChunks = (whole: Markup, from: number, to: number, opt?: Omit<Sa
   say(whole.replace(/[{}]/g, '').split('/').slice(from, to).join('/'), { ...opt, clip: { whole, from, to } });
 
 /** 使用者裝好語音、按「試聽」時，重新給引擎一次機會 */
-export const retryEngine = () => { deadUntil = 0; searched = false; };
+export const retryEngine = () => { deadUntil = 0; strikes = 0; searched = false; };
 
 /**
  * 下載全部備援音檔，出國前先存起來。
@@ -257,7 +360,7 @@ export const retryEngine = () => { deadUntil = 0; searched = false; };
  */
 export async function cacheAllAudio(onProgress: (done: number, total: number) => void): Promise<boolean> {
   try {
-    const { default: index } = await import('../data/audio-index.json');
+    const index = await audioIndex();
     const cache = await caches.open(AUDIO_CACHE);
     let n = 0;
     for (const p of index.packs) {

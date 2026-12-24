@@ -10,6 +10,7 @@ import { cardId, finishStation, getSettings, submit, type Settings } from '../st
 import { dayIndex, db, type CardKind, type CardRow } from '../store/db.ts';
 import { hasContent, useLibrary, type Library } from '../store/library.ts';
 import { NextStop, PageHead, Panel } from '../ui/bits.tsx';
+import { useBackCushion, useEdgeGuard } from '../ui/edge.ts';
 import { SpeechNotice } from '../ui/jp.tsx';
 import { useKeys } from '../ui/keys.ts';
 import { faceOf } from './faces.tsx';
@@ -54,6 +55,7 @@ export function Cards() {
   const [seen, setSeen] = useState({ n: 0, ng: 0 });
   const [round, setRound] = useState(0);
   const again = useRef(new Map<string, number>());
+  const cushion = useBackCushion();
   const libReady = useRef(lib);
   libReady.current = lib;
 
@@ -93,7 +95,7 @@ export function Cards() {
     <>
       <PageHead title="卡片" line="card" sub={`還有 ${queue.length} 張。先在心裡答，再翻面。`} />
       <SpeechNotice />
-      <Flip key={`${id}#${again.current.get(id) ?? 0}`} id={id} lib={lib} settings={settings} onGrade={grade} onSkip={() => setQueue(queue.slice(1))} below={queue.length > 1} />
+      <Flip key={`${id}#${again.current.get(id) ?? 0}`} id={id} lib={lib} settings={settings} onGrade={grade} onOpen={cushion} onSkip={() => setQueue(queue.slice(1))} below={queue.length > 1} />
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-sm text-sub">
         <p className="hidden md:block">空白鍵翻面，1 到 4 評分，P 播放。</p>
         <p className="md:hidden">翻面後，往右滑是記得，往左滑是忘了。</p>
@@ -105,13 +107,25 @@ export function Cards() {
 
 const inDays = (n: number) => (n <= 1 ? '明天' : n < 30 ? `${n} 天` : n < 345 ? `${Math.round(n / 30)} 個月` : '1 年');
 
-function Flip({ id, lib, settings, onGrade, onSkip, below }: { id: string; lib: Library; settings: Settings; onGrade: (g: Grade, ms: number) => void; onSkip: () => void; below: boolean }) {
+/** 滑多遠算數；快速一甩時不用滑那麼遠 */
+const FAR = 88, FLICK_FAR = 36, FLICK_SPEED = 0.45; // px、px、px／毫秒
+
+function Flip({ id, lib, settings, onGrade, onOpen, onSkip, below }: { id: string; lib: Library; settings: Settings; onGrade: (g: Grade, ms: number) => void; onOpen: () => void; onSkip: () => void; below: boolean }) {
   const { kind, ref } = split(id);
   const row = useLiveQuery(() => db.cards.get(id), [id]) as CardRow | undefined;
   const face = useMemo(() => faceOf({ kind, ref, picked: row?.picked }, lib), [kind, ref, row?.picked, lib]);
   const [open, setOpen] = useState(false);
   const [drag, setDrag] = useState<{ x: number; on: boolean; out?: 1 | -1 }>({ x: 0, on: false });
-  const from = useRef<{ x: number; y: number; id: number; axis: 'x' | 'y' | null } | null>(null);
+  const from = useRef<{ x: number; y: number; id: number; axis: 'x' | 'y' | null; trail: [t: number, x: number][] } | null>(null);
+  const zone = useRef<HTMLDivElement>(null);
+  useEdgeGuard(zone);
+  // 左右滑的時候跟瀏覽器說「這次觸控我處理」。不說的話，Chrome 會當成甩動，接下來半秒內點下一張卡會沒反應
+  useEffect(() => {
+    const el = zone.current;
+    const own = (e: TouchEvent) => { if (from.current?.axis === 'x' && e.cancelable) e.preventDefault(); };
+    el?.addEventListener('touchmove', own, { passive: false });
+    return () => el?.removeEventListener('touchmove', own);
+  }, []);
   const t0 = useRef(performance.now());
   const thinking = useRef(0);
   const sent = useRef(false);
@@ -122,6 +136,7 @@ function Flip({ id, lib, settings, onGrade, onSkip, below }: { id: string; lib: 
     if (open) return;
     thinking.current = performance.now() - t0.current;
     setOpen(true);
+    onOpen();
     if (face && settings.autoplay) void say(face.audio);
   };
   const send = (g: Grade, dir: 1 | -1 = g === 0 ? -1 : 1) => {
@@ -142,7 +157,7 @@ function Flip({ id, lib, settings, onGrade, onSkip, below }: { id: string; lib: 
   const down = (e: PointerEvent) => {
     // 滑鼠留給選字查字典；滑動只給手指和觸控筆
     if (!open || e.pointerType === 'mouse' || (e.target as HTMLElement).closest('button, a')) return;
-    from.current = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: null };
+    from.current = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: null, trail: [[e.timeStamp, e.clientX]] };
   };
   const move = (e: PointerEvent<HTMLElement>) => {
     const f = from.current;
@@ -150,29 +165,38 @@ function Flip({ id, lib, settings, onGrade, onSkip, below }: { id: string; lib: 
     const dx = e.clientX - f.x, dy = e.clientY - f.y;
     if (!f.axis && Math.hypot(dx, dy) > 10) {
       f.axis = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'x' : 'y'; // 直向就讓頁面捲動
-      if (f.axis === 'x') e.currentTarget.setPointerCapture(e.pointerId);
+      if (f.axis === 'x') {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        getSelection()?.removeAllRanges(); // 滑動時不要順便選到字
+      }
     }
-    if (f.axis === 'x') setDrag({ x: dx, on: true });
+    if (f.axis !== 'x') return;
+    f.trail = [...f.trail.filter(([t]) => e.timeStamp - t < 90), [e.timeStamp, e.clientX]];
+    setDrag({ x: dx, on: true });
   };
-  const up = () => {
+  const up = (e: PointerEvent) => {
     const f = from.current;
     from.current = null;
     if (f?.axis !== 'x') return;
-    if (Math.abs(drag.x) > 88) send(drag.x > 0 ? 2 : 0, drag.x > 0 ? 1 : -1);
+    const [t, x0] = f.trail[0];
+    const speed = (e.clientX - x0) / Math.max(1, e.timeStamp - t);
+    const dx = e.clientX - f.x;
+    const flick = Math.abs(dx) > FLICK_FAR && Math.abs(speed) > FLICK_SPEED && speed > 0 === dx > 0;
+    if (Math.abs(dx) > FAR || flick) send(dx > 0 ? 2 : 0, dx > 0 ? 1 : -1);
     else setDrag({ x: 0, on: false });
   };
   // 複習到一半，內容包在別的分頁被移除：跳過這張
   if (!face) return <Panel className="mx-auto max-w-[36rem]"><p>這張卡的內容已經被移除。</p><button type="button" className="btn btn-go mt-3" onClick={onSkip}>跳過</button></Panel>;
   const x = drag.out ? drag.out * 620 : drag.x;
-  const pull = Math.min(1, Math.abs(drag.x) / 88);
+  const pull = Math.min(1, Math.abs(drag.x) / FAR);
 
   return (
-    <div className="mx-auto max-w-[36rem]">
+    // 整個區塊都能滑（包含卡片兩側的空白），手指從螢幕邊緣開始也接得住
+    <div ref={zone} className="full-x touch-pan-y" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { from.current = null; setDrag({ x: 0, on: false }); }}><div className="mx-auto max-w-[36rem]">
       <div className="relative">
         {below && <div aria-hidden="true" className="absolute inset-x-2 -bottom-2 top-3 rounded-sign border border-rule bg-panel" />}
         <article
-          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { from.current = null; setDrag({ x: 0, on: false }); }}
-          className="relative touch-pan-y"
+          className={`relative ${drag.on ? 'select-none will-change-transform' : ''}`}
           style={{ transform: `translateX(${x}px) rotate(${x / 42}deg)`, opacity: drag.out ? 0 : 1, transition: drag.on ? 'none' : 'transform .2s ease-out, opacity .17s' }}>
           {open ? (
             <div className="a-flip rounded-sign border border-rule bg-panel p-4 sm:p-5">{face.back}</div>
@@ -197,7 +221,7 @@ function Flip({ id, lib, settings, onGrade, onSkip, below }: { id: string; lib: 
           ))}
         </div>
       )}
-    </div>
+    </div></div>
   );
 }
 

@@ -5,7 +5,7 @@ import { daysUntil } from '../core/route.ts';
 import { lamp, mastery } from '../core/weakness.ts';
 import { checkBatch, type Report } from '../core/validate.ts';
 import { AXES, TAGS, type Axis, type CardBatch, type GrammarTag } from '../data/types.ts';
-import { cacheAllAudio, jaVoices, retryEngine, say, setSpeechPrefs } from '../speech/speak.ts';
+import { FILE_VOICE, cacheAllAudio, jaVoices, retryEngine, say, setSpeechPrefs } from '../speech/speak.ts';
 import { exportBackup, parkCard, parseBackup, removePack, restoreBackup, reviveCard, savePack, saveSettings, type Backup, type Settings } from '../store/actions.ts';
 import { db, storageMode, type DayRow } from '../store/db.ts';
 import { useAxes, useDays, useSettings, useTagMap, useToday } from '../store/hooks.ts';
@@ -13,6 +13,7 @@ import { useLibrary } from '../store/library.ts';
 import { setPrefs, usePrefs } from '../store/prefs.ts';
 import { Lamp, PageHead, Panel, Radar, Segment } from '../ui/bits.tsx';
 import { useSpeech } from '../ui/jp.tsx';
+import { InstallSteps } from '../ui/InstallHint.tsx';
 import { install, isIOS, isInstalled, useInstall } from '../ui/install.ts';
 import { saveFile } from '../ui/save.ts';
 import { faceOf } from './faces.tsx';
@@ -168,6 +169,7 @@ function Voice() {
           <select aria-label="日語語音" className="field w-auto max-w-full" value={s.voiceURI ?? ''} onChange={e => { const v = e.target.value || null; setSpeechPrefs({ voiceURI: v }); void saveSettings({ voiceURI: v }); }}>
             <option value="">自動挑選</option>
             {voices.map(v => <option key={v.voiceURI} value={v.voiceURI}>{v.name}{v.localService ? '' : '（要網路）'}</option>)}
+            {!single && <option value={FILE_VOICE}>內建音檔（不用系統語音）</option>}
           </select>
         )}
       </Field>
@@ -185,7 +187,7 @@ function Voice() {
       <details className="mt-3"><summary className="min-h-10 text-sm font-medium">沒有聲音？安裝日語語音</summary>
         <dl className="mt-1 grid gap-2 text-sm">
           <div><dt className="font-bold">Windows</dt><dd>設定、時間與語言、語言與地區，新增「日本語」，選項裡勾「文字轉語音」。裝完重開瀏覽器。或直接用 Edge，內建自然語音。</dd></div>
-          <div><dt className="font-bold">iPhone、iPad</dt><dd>設定、輔助使用、朗讀內容、聲音、日文，下載「Kyoko（增強）」或「O-Ren」。側邊的靜音鍵也要關掉。</dd></div>
+          <div><dt className="font-bold">iPhone、iPad</dt><dd>先看音量和側邊的靜音鍵。還是沒聲音，就把上面的「日語語音」改選「內建音檔」。想要更自然的聲音：設定、輔助使用、語音內容、聲音、日文，下載「Kyoko」的增強版或「O-Ren」。</dd></div>
           <div><dt className="font-bold">Android</dt><dd>設定裡搜尋「文字轉語音」，引擎選 Google 語音服務，安裝日文語音資料。</dd></div>
           <div><dt className="font-bold">Mac</dt><dd>系統設定、輔助使用、語音內容、系統聲音、管理聲音，下載日文的 Kyoko 或 O-Ren。</dd></div>
         </dl>
@@ -202,7 +204,7 @@ function Install() {
     <Panel>
       <H>裝到主畫面</H>
       {isIOS() ? (
-        <p className="text-sm">iPhone 請先裝再開始練。用 Safari 打開，點「分享」，選「加入主畫面」，之後都從那個圖示進來。Safari 會清掉 7 天沒打開的網站資料，主畫面版不會；兩邊的進度也不相通。</p>
+        <InstallSteps />
       ) : (
         <><p className="text-sm">裝好後像 App 一樣打開，沒網路也能練。</p><button type="button" className="btn btn-go mt-3" onClick={() => void install()}>安裝</button></>
       )}
@@ -248,11 +250,19 @@ function Backups() {
   const [pending, setPending] = useState<Backup | null>(null);
   const [usage, setUsage] = useState<string | null>(null);
   useEffect(() => { void navigator.storage?.estimate?.().then(e => e.usage && setUsage(`${(e.usage / 1e6).toFixed(1)} MB`)).catch(() => {}); }, []);
+  const ready = useRef<{ at: number; data: string } | null>(null);
   const save = async () => {
-    const b = await exportBackup();
-    const ok = await saveFile(`n3-trip-${stamp()}.json`, JSON.stringify(b));
-    if (ok) await db.kv.put({ key: 'lastBackup', value: Date.now() });
-    setMsg(ok ? { ok, t: `已存成 n3-trip-${stamp()}.json，放到雲端硬碟最保險。` } : { ok, t: '這裡不能下載檔案，請改用正式網站備份。' });
+    // 剛準備好的直接用：iPhone 的分享選單必須在點擊後馬上叫出來
+    const data = ready.current && Date.now() - ready.current.at < 60_000 ? ready.current.data : JSON.stringify(await exportBackup());
+    const r = await saveFile(`n3-trip-${stamp()}.json`, data);
+    ready.current = r === 'again' ? { at: Date.now(), data } : null;
+    if (r === 'saved') await db.kv.put({ key: 'lastBackup', value: Date.now() });
+    setMsg({
+      saved: { ok: true, t: `已存成 n3-trip-${stamp()}.json，放到雲端硬碟最保險。` },
+      again: { ok: true, t: '備份準備好了，再按一次「下載備份」就會跳出儲存選單。' },
+      cancelled: null,
+      failed: { ok: false, t: single ? '這裡不能下載檔案，請改用正式網站備份。' : '存檔失敗。確認手機還有空間，再試一次。' },
+    }[r]);
   };
   return (
     <Panel>

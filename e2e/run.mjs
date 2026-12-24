@@ -15,6 +15,7 @@ const CARDS = 60 + readdirSync('src/data/batches').filter(f => f.endsWith('.json
 let failed = 0;
 const only = process.argv[2];
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const IPHONE = { ...PHONE, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' };
 async function test(name, opts, fn) {
   if (only && !name.includes(only)) return;
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 850 }, locale: 'zh-TW', timezoneId: 'Asia/Taipei', permissions: ['microphone'], ...opts });
@@ -40,6 +41,15 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
 const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}：預期 ${JSON.stringify(b)}，實際 ${JSON.stringify(a)}`);
 const open = async (ctx, hash = '') => { const p = await ctx.newPage(); p.setDefaultTimeout(9000); await p.goto(URL_ + hash); await p.waitForSelector('main h1'); return p; };
 const go = (p, hash) => p.evaluate(h => { location.hash = h; }, hash);
+/** 用真的觸控事件拖一段。from 不給就從卡片中間開始 */
+const drag = async (p, cdp, from, dx, dy, pause = 12, steps = 8) => {
+  if (!from) { const b = await p.locator('article').boundingBox(); from = { x: b.x + b.width / 2, y: b.y + 60 }; }
+  const send = (type, d) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: from.x + dx * d, y: from.y + dy * d }] });
+  await send('touchStart', 0);
+  if (dx || dy) for (let i = 1; i <= steps; i++) { await send('touchMove', i / steps); if (pause) await p.waitForTimeout(pause); }
+  await send('touchEnd');
+  await p.waitForTimeout(450);
+};
 /** 直接讀資料庫，確認畫面背後真的有存 */
 const table = (p, name) => p.evaluate(n => new Promise((res, rej) => {
   const r = indexedDB.open('n3trip');
@@ -74,23 +84,69 @@ await test('鍵盤翻卡：空白鍵翻面、1–4 評分，按住或連按只�
 await test('手機滑動：往右記得、往左忘了，滑不夠會彈回來', PHONE, async ctx => {
   const p = await open(ctx, '#cards');
   const cdp = await ctx.newCDPSession(p);
-  const swipe = async dx => {
-    const box = await p.locator('article').boundingBox();
-    const x = box.x + box.width / 2, y = box.y + 60;
-    const at = d => [{ x: x + d, y }];
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
-    for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at((dx * i) / 8) }); await p.waitForTimeout(12); }
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await p.waitForTimeout(450);
-  };
+  const swipe = (dx, pause = 12, steps = 8) => drag(p, cdp, null, dx, 0, pause, steps);
   const flip = async () => { await p.locator('article button', { hasText: '點一下翻面' }).tap(); await p.waitForSelector('[aria-label="評分"]'); };
   await flip();
-  await swipe(40);
-  eq((await table(p, 'logs')).length, 0, '滑 40px 不算');
+  await swipe(44, 40);
+  eq((await table(p, 'logs')).length, 0, '慢慢滑 44px 不算');
   await swipe(150);
   await flip();
   await swipe(-150);
-  eq((await table(p, 'logs')).map(l => l.grade), [2, 0], '右滑＝記得，左滑＝忘了');
+  await flip();
+  await swipe(66, 0, 3);
+  eq((await table(p, 'logs')).map(l => l.grade), [2, 0, 2], '右滑＝記得，左滑＝忘了，快速一甩不用滑滿');
+});
+
+await test('iPhone：從螢幕邊緣滑卡片會擋下系統的上一頁，邊緣照樣能點、能捲', IPHONE, async ctx => {
+  const p = await open(ctx);
+  const cdp = await ctx.newCDPSession(p);
+  await go(p, '#cards');
+  await p.waitForSelector('text=點一下翻面');
+  await p.evaluate(() => { window.blocked = []; addEventListener('touchstart', e => setTimeout(() => window.blocked.push(e.defaultPrevented))); });
+  const { y } = await p.locator('article').boundingBox();
+  const last = () => p.waitForTimeout(80).then(() => p.evaluate(() => window.blocked.at(-1)));
+  await drag(p, cdp, { x: 20, y: y + 60 }, 0, 0); // 點在卡片左緣
+  await p.waitForSelector('[aria-label="評分"]');
+  const before = await p.evaluate(() => scrollY);
+  await drag(p, cdp, { x: 382, y: y + 260 }, 0, -120); // 右緣往上推
+  ok(await p.evaluate(() => scrollY) > before + 60, '從邊緣也要能捲動');
+  await p.evaluate(() => scrollTo(0, 0));
+  await drag(p, cdp, { x: 5, y: y + 60 }, 160, 0); // 從卡片外的螢幕左緣往右滑
+  eq(await p.evaluate(() => window.blocked), [true, true, true], '邊緣的觸控都要擋下系統手勢');
+  eq((await table(p, 'logs')).map(l => l.grade), [2], '邊緣滑動照樣評分');
+  await p.locator('article button', { hasText: '點一下翻面' }).tap();
+  await p.waitForSelector('[aria-label="評分"]');
+  eq(await last(), false, '中間的觸控不擋');
+  // 萬一系統手勢還是發生了：第一次退回去仍然在這一頁，翻開的卡片也還在；連退兩次才離開
+  await p.evaluate(() => history.back());
+  await p.waitForTimeout(200);
+  eq([await p.evaluate(() => location.hash), await p.locator('[aria-label="評分"]').count()], ['#cards', 1], '退一次還在原地');
+  await p.evaluate(() => history.back());
+  await p.waitForTimeout(200);
+  ok(!(await p.evaluate(() => location.hash)).includes('cards'), '連退兩次就離開');
+});
+
+await test('iPhone：安全區、輸入時收起導覽列、提醒加到主畫面', IPHONE, async ctx => {
+  const p = await open(ctx);
+  const cdp = await ctx.newCDPSession(p);
+  await p.waitForSelector('text=先加到主畫面，再開始練');
+  await p.getByRole('button', { name: '我只是先逛逛' }).tap();
+  eq(await p.locator('text=先加到主畫面，再開始練').count(), 0, '收起來');
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 34, left: 0, right: 0 } });
+  await p.evaluate(() => scrollTo(0, 1e6));
+  await p.waitForTimeout(150);
+  const gap = await p.evaluate(() => {
+    const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
+    const last = [...document.querySelectorAll('main li')].at(-1).getBoundingClientRect();
+    return { nav: Math.round(nav.height), under: Math.round(last.bottom - nav.top), icon: Math.round(innerHeight - document.querySelector('.bottom-nav a').getBoundingClientRect().bottom) };
+  });
+  ok(gap.icon >= 34, `按鈕要在 Home 條上面：${JSON.stringify(gap)}`);
+  ok(gap.under <= 0, `最後一項不能被導覽列蓋住：${JSON.stringify(gap)}`);
+  await go(p, '#anime');
+  await p.locator('main input').first().tap();
+  eq(await p.evaluate(() => getComputedStyle(document.querySelector('.bottom-nav')).visibility), 'hidden', '打字時收起導覽列');
+  const small = await p.evaluate(() => [...document.querySelectorAll('input:not([type=range]):not([type=file]), textarea, select')].map(e => parseFloat(getComputedStyle(e).fontSize)).filter(x => x < 16).length);
+  eq(small, 0, '輸入框小於 16px 時 iPhone 會自動放大整頁');
 });
 
 await test('輸入法：組字中按 Enter 不會送出，也不會先判錯', {}, async ctx => {

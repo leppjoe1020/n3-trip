@@ -9,6 +9,7 @@ import { FLOOR_SECONDS } from '../core/queue.ts';
 import { useDay, useMissions, usePlan, useSettings, useTags, useToday } from '../store/hooks.ts';
 import { useLibrary } from '../store/library.ts';
 import { StationSign, lineVar, type LineColor } from '../ui/bits.tsx';
+import { InstallHint } from '../ui/InstallHint.tsx';
 import { useKeys } from '../ui/keys.ts';
 import { go } from '../ui/router.ts';
 
@@ -42,11 +43,12 @@ export function Home() {
 
   return (
     <>
+      <InstallHint />
       <section className="relative overflow-hidden bg-[var(--sky)]" aria-label="今天的路線">
         <Skyline />
         <div className="relative">
           <div className="h-4 bg-[var(--beam)]" />
-          <div className="mx-auto w-full max-w-[34rem] px-4">
+          <div className="safe-x mx-auto w-full max-w-[34rem]">
             <div className="flex justify-between px-[16%]" aria-hidden="true"><i className="h-7 w-1.5 bg-[var(--beam)]" /><i className="h-7 w-1.5 bg-[var(--beam)]" /></div>
             <h1 tabIndex={-1} className="sr-only">{p.next ? `下一站：${stop.zh}` : '今天的份都做完了'}</h1>
             <StationSign big kanji={stop.kanji} kana={stop.kana} romaji={stop.romaji} zh={stop.zh} line={stop.line}
@@ -56,7 +58,7 @@ export function Home() {
         </div>
         <div className="tactile relative" aria-hidden="true" />
         <div className="relative bg-[var(--concrete)]">
-          <div className="mx-auto grid max-w-[1080px] gap-x-8 gap-y-4 px-4 py-4 sm:px-6 md:grid-cols-[auto_1fr_auto] md:items-center">
+          <div className="safe-x mx-auto grid max-w-[1080px] gap-x-8 gap-y-4 py-4 md:grid-cols-[auto_1fr_auto] md:items-center">
             <div className="flex items-center gap-4">
               <button type="button" onClick={depart} className="btn btn-go min-h-14 px-7 text-xl">{p.next ? '發車' : '再闖一關'}</button>
               <p className="max-w-[15rem] text-sm leading-snug">{first ? '第一次來，先做 10 題暖身，弱點雷達就會出現。' : stop.what}</p>
@@ -100,7 +102,7 @@ function Platforms() {
     { n: 3, line: 'trip', hash: 'trip', title: '獨旅現場模擬', body: '12 站對話。選答、打字、用說的都可以，逐字批改。', live: `${done.size ? `蓋了 ${done.size}／12 個章，` : ''}下一站：${nextMission.title_zh}` },
   ];
   return (
-    <section aria-label="三個入口" className="mx-auto max-w-[1080px] px-4 py-8 sm:px-6">
+    <section aria-label="三個入口" className="safe-x mx-auto max-w-[1080px] py-8">
       <ul className="grid overflow-hidden rounded-sign border-2 border-ink bg-panel md:grid-cols-3">
         {rows.map(r => (
           <li key={r.n} style={lineVar(r.line)} className="border-ink max-md:border-b-2 max-md:last:border-b-0 md:border-r-2 md:last:border-r-0">

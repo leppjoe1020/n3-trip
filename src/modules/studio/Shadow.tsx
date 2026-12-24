@@ -5,8 +5,8 @@ import { lengthOf, pickLines } from '../../core/pool.ts';
 import { plain } from '../../core/ruby.ts';
 import { split } from '../../core/split.ts';
 import { checklist, moraCount, pauseCount, timeline, type CheckItem } from '../../core/shadow.ts';
-import { MIC_HELP, advise, record, type MicError, type Recording, type Take } from '../../speech/recorder.ts';
-import { rateFor, say, stop } from '../../speech/speak.ts';
+import { advise, micHelp, record, type MicError, type Recording, type Take } from '../../speech/recorder.ts';
+import { playRecording, rateFor, say, stop } from '../../speech/speak.ts';
 import { finishStation, submit } from '../../store/actions.ts';
 import { touch } from '../../store/clock.ts';
 import { dayIndex, db } from '../../store/db.ts';
@@ -122,6 +122,7 @@ function Drill({ item, nth, total, pitch, onDone }: { item: Item; nth: number; t
       setPhase({ kind: style === 'sync' ? 'speak' : 'listen' });
       const r = await say(item.jp, { rate: rateFor(target), exact: true, key: 'shadow', onStart: () => beat(target) });
       if (!on()) return;
+      if (r.cut) return halt(); // 來電、切到別的 App：整個停下來，不要自己接著跑
       if (r.layer === 'text') { // 沒有任何聲音：節拍條自己跑，當節拍器用
         setSilent(true);
         await wait(beat(target));
@@ -184,7 +185,6 @@ function Compare({ item, chunksInfo, target, onBefore }: { item: Item; chunksInf
   const [mine, setMine] = useState(false);
   const rec = useRef<Recording | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const audio = useRef<HTMLAudioElement | null>(null);
   const alive = useRef(true);
   const url = useRef<string | null>(null);
 
@@ -194,7 +194,6 @@ function Compare({ item, chunksInfo, target, onBefore }: { item: Item; chunksInf
       alive.current = false;
       clearTimeout(timer.current);
       rec.current?.cancel(); // 離開頁面就放掉麥克風
-      audio.current?.pause();
       if (url.current) URL.revokeObjectURL(url.current);
     };
   }, []);
@@ -230,18 +229,12 @@ function Compare({ item, chunksInfo, target, onBefore }: { item: Item; chunksInf
       setState('idle');
     }
   };
-  const playMine = () => new Promise<void>(ok => {
-    if (!take) return ok();
-    audio.current?.pause();
-    const a = new Audio(take.url);
-    audio.current = a;
+  const playMine = async () => {
+    if (!take) return;
     setMine(true);
-    const end = () => { setMine(false); ok(); };
-    a.onended = end;
-    a.onpause = end;
-    a.onerror = end;
-    a.play().catch(end);
-  });
+    await playRecording(take.url);
+    if (alive.current) setMine(false);
+  };
   const both = async () => {
     const r = await say(item.jp, { rate: rateFor(target), exact: true, key: 'compare' });
     if (!r.cut && alive.current) await playMine();
@@ -257,9 +250,9 @@ function Compare({ item, chunksInfo, target, onBefore }: { item: Item; chunksInf
           ? <button type="button" className="btn border-no text-no" onClick={() => void finish()}>說完了，停止錄音</button>
           : <button type="button" className="btn" disabled={state !== 'idle'} onClick={() => void begin()}>{state === 'count' ? '等待麥克風' : state === 'work' ? '整理中' : take ? '重錄一次' : '錄一次自己的'}</button>}
         {take && state === 'idle' && <button type="button" className="btn btn-go" onClick={() => void both()}>原音和我的連著播</button>}
-        {take && state === 'idle' && <button type="button" className="btn btn-quiet" onClick={() => { stop(); void playMine(); }}>{mine ? '播放中' : '只聽我的'}</button>}
+        {take && state === 'idle' && <button type="button" className="btn btn-quiet" onClick={() => (mine ? stop() : void playMine())}>{mine ? '停止' : '只聽我的'}</button>}
       </div>
-      {err && <p role="alert" className="mt-3 border-l-4 border-no pl-3 text-sm">{MIC_HELP[err]}</p>}
+      {err && <p role="alert" className="mt-3 border-l-4 border-no pl-3 text-sm">{micHelp(err)}</p>}
       {take && !take.analysis && <p className="mt-3 text-sm text-soso">幾乎沒錄到聲音。靠近麥克風一點，再錄一次。</p>}
       {take?.analysis && a && (
         <div className="mt-4 grid gap-2">
