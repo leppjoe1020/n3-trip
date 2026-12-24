@@ -82,19 +82,26 @@ export const moras = (s: string) =>
   s.replace(PUNCT, '').match(/.[ゃゅょぁぃぅぇぉゎャュョァィゥェォヮ]?/gu) ?? [];
 
 /**
- * 合成語音常唸錯的字。讀音符合時改送假名；after 是「後面接這個才改」的條件。
+ * 合成語音常唸錯的字。讀音符合時改送假名；after、before 是「後面、前面接這個才改」的條件。
  * 入 只在 入れる（はいれる）時改：入って 改成假名會被唸成「わいって」。
  * 清單來自 scripts/prosody.py 的比對結果，擴充資料時遇到新的就加在這裡。
  */
-export const MISREAD: Record<string, { r: string; after?: RegExp }> = {
-  入: { r: 'はい', after: /^れ/ }, 辛: { r: 'から' }, 開: { r: 'あ' }, 降: { r: 'ふ' }, 空: { r: 'す' }, 届: { r: 'とど' },
+type Fix = { r: string; after?: RegExp; before?: RegExp };
+export const MISREAD: Record<string, Fix | Fix[]> = {
+  入: { r: 'はい', after: /^れ/ }, 辛: [{ r: 'から' }, { r: 'つら' }], 開: { r: 'あ' }, 降: { r: 'ふ' }, 空: { r: 'す' }, 届: { r: 'とど' },
   家: { r: 'いえ' }, 寒: { r: 'さむ' }, 書: { r: 'か' }, 帰: { r: 'かえ' }, 何: { r: 'なん' }, 私: { r: 'わたくし' },
+  中: { r: 'なか' }, 外: { r: 'そと', after: /^[にへ]/ }, 光: { r: 'ひかり' }, 後: { r: 'あと' }, 方: { r: 'かた', before: /の$/ }, 五分: { r: 'ごふん' },
+  手数: { r: 'てすう' }, 長: { r: 'なが' }, 角: { r: 'かど' }, 床: { r: 'ゆか' }, 湯: { r: 'ゆ' }, 止: { r: 'や' }, 苦: { r: 'にが' }, 汚: { r: 'よご' }, 弾: { r: 'ひ' }, 風: { r: 'かぜ' }, 丈夫: { r: 'じょうぶ' },
   十分: { r: 'じゅっぷん' }, 何色: { r: 'なにいろ' }, 番号札: { r: 'ばんごうふだ' }, 八階: { r: 'はっかい' },
 };
 
+/** 前一小段文字，可能在上一個詞塊 */
+const before = (cs: Chunk[], k: number, i: number) => (i ? cs[k].toks[i - 1].t : cs[k - 1]?.toks.at(-1)?.t ?? '');
+
 /** 給朗讀引擎的文字：平常用漢字（語調較自然），容易唸錯的字改給假名 */
 export const speakText = (chunks: Chunk[]) =>
-  chunks.map(c => c.toks.map((t, i) => {
-    const fix = t.r !== undefined ? MISREAD[t.t] : undefined;
-    return fix && fix.r === t.r && (!fix.after || fix.after.test(c.toks[i + 1]?.t ?? '')) ? t.r! : t.t.replace(/^は{3,}/, x => 'ハ'.repeat(x.length)); // 笑聲寫成片假名，才不會被唸成ははわ
+  chunks.map((c, k, cs) => c.toks.map((t, i) => {
+    const fix = t.r === undefined ? undefined : [MISREAD[t.t] ?? []].flat().find(f =>
+      f.r === t.r && (!f.after || f.after.test(c.toks[i + 1]?.t ?? '')) && (!f.before || f.before.test(before(cs, k, i))));
+    return fix ? fix.r : t.t.replace(/^は{3,}/, x => 'ハ'.repeat(x.length)); // 笑聲寫成片假名，才不會被唸成ははわ
   }).join('')).join('');

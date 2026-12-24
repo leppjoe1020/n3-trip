@@ -3,6 +3,7 @@
 import { createRequire } from 'node:module';
 import { align, toHira } from '../src/core/ruby.ts';
 import { chunker, type Token } from './chunk.ts';
+import { withCounts } from './count.ts';
 
 export interface Furi { markup: string; unsure: string[]; auto: [word: string, reading: string][] }
 /** 字典裡的舊寫法或不合這裡用法的讀音 */
@@ -16,7 +17,8 @@ export async function loadFuri(): Promise<(src: string) => Furi> {
   const tok = await new Promise<{ tokenize(s: string): Token[] }>((ok, no) =>
     kuromoji.builder({ dicPath: new URL('../node_modules/kuromoji/dict', import.meta.url).pathname }).build((e, t) => (e ? no(e) : ok(t))));
 
-  return src => {
+  return raw => {
+    const src = withCounts(raw);
     let plain = '';
     const marks = new Map<number, string>(); // 位置 → 插在那個字前面的符號
     const runs: { at: number; end: number; r: string; hand: boolean }[] = [];
@@ -34,6 +36,8 @@ export async function loadFuri(): Promise<(src: string) => Furi> {
       else if (ch !== '_') plain += ch;
     }
     const unsure: string[] = [];
+    // 「今開[あ]いて」會把今也蓋掉：字數比讀音多就是漏了 _
+    for (const x of runs) if (/^[\p{Script=Han}々]+$/u.test(plain.slice(x.at, x.end)) && x.end - x.at > x.r.length) unsure.push(`${plain.slice(x.at, x.end)}[${x.r}]（前面的字要用 _ 隔開）`);
     const auto: [string, string][] = [];
     const covered = (a: number, b: number) => runs.some(x => x.hand && x.at < b && x.end > a);
     let at = 0;

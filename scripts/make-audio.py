@@ -16,7 +16,7 @@ import pathlib
 import re
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 import numpy as np
 import pyopenjtalk
@@ -62,7 +62,7 @@ def synth(ln: dict) -> tuple[np.ndarray, int, list[int]]:
 def encode(pcm: np.ndarray, sr: int) -> bytes:
     return subprocess.run(
         ["ffmpeg", "-loglevel", "error", "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", "-",
-         "-ar", "24000", "-b:a", "32k", "-map_metadata", "-1", "-write_xing", "0", "-f", "mp3", "-"],
+         "-ar", "24000", "-b:a", "24k", "-map_metadata", "-1", "-write_xing", "0", "-f", "mp3", "-"],
         input=pcm.astype(np.int16).tobytes(), stdout=subprocess.PIPE, check=True).stdout
 
 
@@ -82,7 +82,8 @@ def main(src: str, full: bool) -> None:
     live = {v[0] for v in index.values()}
     packs = [p if i in live else None for i, p in enumerate(old["packs"])]
 
-    waves = [synth(source[t]) for t in todo]
+    with ProcessPoolExecutor() as pool:  # 合成很吃 CPU，有幾核就開幾個
+        waves = list(pool.map(synth, [source[t] for t in todo], chunksize=8))
     with ThreadPoolExecutor(4) as pool:
         clips = list(pool.map(lambda w: encode(w[0], w[1]), waves))
     for i in range(0, len(todo), PER_PACK):

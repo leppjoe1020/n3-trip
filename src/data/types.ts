@@ -67,7 +67,7 @@ export interface Example {
 /** N3 核心語境卡。欄位名照需求用 snake_case，方便和 LLM 產出的 JSON 直接對接 */
 export interface ContextCard {
   id: string;
-  group: 'verb' | 'keigo' | 'kanji' | 'adverb'; // adverb：副詞與接續詞
+  group: 'verb' | 'keigo' | 'kanji' | 'adverb' | 'adj'; // kanji：名詞　adverb：副詞與接續詞　adj：形容詞與形容動詞
   kanji: string;
   kana: string;
   romaji: string;

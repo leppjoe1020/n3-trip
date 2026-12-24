@@ -27,12 +27,14 @@ export function buildLibrary(extra: ContextCard[]): Library {
   const fresh = extra.filter(c => !have.has(c.id));
   const cards = [...builtinCards, ...fresh];
   const lines = allLines(fresh);
+  let readings: ReadingIndex | undefined, known: Map<string, Markup> | undefined;
   return {
     cards, drill, lines,
     card: new Map(cards.map(c => [c.id, c])),
     line: new Map(lines.map(l => [l.id, l])),
-    readings: readingIndex(lines),
-    known: knownSentences(lines),
+    // 只有「拆句子」用得到，要用時才建，開 App 才不會變慢
+    get readings() { return (readings ??= readingIndex(lines)); },
+    get known() { return (known ??= knownSentences(lines)); },
   };
 }
 

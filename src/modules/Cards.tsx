@@ -1,10 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { NEW_PER_DAY, buildQueue } from '../core/queue.ts';
+import { NEW_PER_DAY, buildQueue, freshOrder } from '../core/queue.ts';
 import { plan } from '../core/route.ts';
 import { newState, review, type Grade } from '../core/srs.ts';
 import { lamp } from '../core/weakness.ts';
-import type { ContextCard, GrammarTag } from '../data/types.ts';
 import { say, stop } from '../speech/speak.ts';
 import { cardId, finishStation, getSettings, submit, type Settings } from '../store/actions.ts';
 import { dayIndex, db, type CardKind, type CardRow } from '../store/db.ts';
@@ -23,21 +22,13 @@ const GRADES: { g: Grade; zh: string; color: string }[] = [
 ];
 const SESSION = 40;
 
-/** 新卡順序：弱點相關的先出，其餘照原本的順序 */
-export function freshOrder(cards: ContextCard[], lamps: Map<GrammarTag, ReturnType<typeof lamp>>): string[] {
-  const rank = { red: 0, amber: 1, unknown: 2, green: 3 };
-  return cards
-    .map((c, i) => ({ id: cardId('ctx', c.id), i, r: rank[lamps.get(c.grammar_tag) ?? 'unknown'] }))
-    .sort((a, b) => a.r - b.r || a.i - b.i)
-    .map(x => x.id);
-}
-
 async function startSession(lib: Library): Promise<{ ids: string[]; settings: Settings; pass: boolean }> {
   const today = dayIndex();
   const [rows, tags, day, settings] = await Promise.all([db.cards.toArray(), db.tags.toArray(), db.days.get(today), getSettings()]);
   const perDay = NEW_PER_DAY[settings.setsPerDay];
   const newLeft = Math.min(perDay - (day?.newCards ?? 0), Math.ceil(perDay / settings.setsPerDay));
-  const fresh = freshOrder(lib.cards, new Map(tags.map(t => [t.tag, lamp(t)])));
+  const weak = new Set(tags.filter(t => ['red', 'amber'].includes(lamp(t))).map(t => t.tag));
+  const fresh = freshOrder(lib.cards, weak).map(id => cardId('ctx', id));
   // 內容包被移除的卡沒有內容可看，先濾掉，才不會佔掉這一輪的名額
   const ids = buildQueue(rows.filter(r => hasContent(r, lib)), fresh, today, newLeft, SESSION);
   return { ids, settings, pass: !ids.length && plan(day?.done ?? {}, settings.setsPerDay).next?.station === 'cards' };

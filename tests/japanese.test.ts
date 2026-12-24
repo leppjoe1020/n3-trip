@@ -38,6 +38,10 @@ describe('拍與朗讀', () => {
   it('小字併拍，っ、ん、ー 各一拍', () => expect(moras('きょうとのラーメン、ちょっと')).toEqual(['きょ', 'う', 'と', 'の', 'ラ', 'ー', 'メ', 'ン', 'ちょ', 'っ', 'と']));
   it('助詞は 唸 わ', () => expect(chunkMoras(parse('私[わたし]は')[0]).join('')).toBe('わたしわ'));
   it('はい 的は 不能變成わ', () => expect(chunkMoras(parse('はい、')[0]).join('')).toBe('はい'));
+  it.each([
+    ['その話[はなし]は', 'そのはなしわ'], ['理由[りゆう]はない', 'りゆうわない'], ['安[やす]くはない', 'やすくわない'], ['駅[えき]への', 'えきえの'],
+    ['考[かんが]えるのは後[あと]だ', 'かんがえるのわあとだ'], ['母[はは]は', 'ははわ'], ['ここではない', 'ここでわない'],
+  ])('夾在中間的助詞也分得清：%s', (jp, say) => expect(chunkMoras(parse(jp)[0]).join('')).toBe(say));
   it('引擎會唸錯的字改送假名', () => {
     expect(speakText(parse('一人[ひとり]なんですが、/入[はい]れますか。'))).toBe('一人なんですが、はいれますか。');
     expect(speakText(parse('荷物[にもつ]が/入[はい]っています。'))).toBe('荷物が入っています。');
@@ -96,9 +100,9 @@ describe('拆句', () => {
     }
   });
   it('沒把握的讀音不亂標', () => {
-    const r = split('会議を行う部屋へ新幹線で行く。', ix);
+    const r = split('会議を行う部屋へ蒸気機関車で行く。', ix);
     const t = r.chunks.flatMap(c => c.toks);
-    expect(t.find(x => x.t === '新幹線')?.r).toBeUndefined();
+    expect(t.find(x => x.t === '蒸気機関車')?.r).toBeUndefined();
     expect(r.chunks.find(c => c.text.startsWith('行う'))?.kana).toBe('行う');
   });
   it('空字串不會壞', () => expect(split('', ix).chunks).toEqual([]));

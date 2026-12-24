@@ -358,6 +358,9 @@ export const retryEngine = () => { deadUntil = 0; strikes = 0; searched = false;
  * 下載全部備援音檔，出國前先存起來。
  * 直接寫進 service worker 用的那個快取：第一次來的時候它還沒接管頁面，光是抓一遍不會被存下來。
  */
+/** 全部音檔的大小（MB） */
+export const audioSize = async () => Object.values((await audioIndex()).at).reduce((n, v) => n + v[2], 0) / 1e6;
+
 export async function cacheAllAudio(onProgress: (done: number, total: number) => void): Promise<boolean> {
   try {
     const index = await audioIndex();

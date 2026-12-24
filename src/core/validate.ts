@@ -71,7 +71,7 @@ export function checkCard(x: unknown, r: Report, at = '?') {
   if (r.errors.some(e => e.where === id && e.msg.startsWith('缺欄位'))) return;
 
   if (!/^[a-z0-9-]+$/i.test(c.id)) r.error(id, 'id 只能用英數字和 -');
-  if (!['verb', 'keigo', 'kanji', 'adverb'].includes(c.group)) r.error(id, `group 不能是 ${c.group}`);
+  if (!['verb', 'keigo', 'kanji', 'adverb', 'adj'].includes(c.group)) r.error(id, `group 不能是 ${c.group}`);
   if (!['N5', 'N4', 'N3'].includes(c.jlpt_level)) r.error(id, `jlpt_level 不能是 ${c.jlpt_level}`);
   if (!(c.grammar_tag in TAGS)) r.error(id, `沒有 ${c.grammar_tag} 這個 grammar_tag`);
   if (!/^[ぁ-ゖァ-ヶー〜]+$/.test(c.kana)) r.error(id, `kana 只能寫假名：${c.kana}`);

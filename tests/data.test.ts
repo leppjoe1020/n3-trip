@@ -41,7 +41,7 @@ describe('音高與音檔', () => {
   });
   it('音檔索引指到的範圍都在檔案裡', () => {
     const size = audio.packs.map(p => readFileSync(`public/audio/${p}`).length);
-    for (const [t, [p, at, len]] of Object.entries(audio.at)) expect(at + len <= size[p] && len > 1500, t).toBe(true);
+    for (const [t, [p, at, len]] of Object.entries(audio.at)) expect(at + len <= size[p] && len > 600, t).toBe(true);
   });
 });
 

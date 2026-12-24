@@ -8,17 +8,21 @@ export interface Mora {
   pitch?: Pitch;
 }
 
+/** 假名裡的助詞照發音寫：漢字後面的「はない」「はな」「への」，以及「ではない」「にはいません」 */
+const spoken = (t: string, afterKanji: boolean) =>
+  (afterKanji ? t.replace(/^は(?=[^はひふへほっ]|$)/, 'わ').replace(/^へ(?=の)/, 'え') : t).replace(/(?<=[でにてとのく])は(?=[いあなだ]|$)/g, 'わ');
+
 /** 每個詞塊的拍（照發音：助詞は→わ、へ→え） */
 export function chunkMoras(c: Chunk): string[] {
-  const body = c.toks.map(t => (t.r !== undefined ? t.r : t.t)).join('').replace(PUNCT, '');
-  const list = moras(body);
+  const plain = c.toks.map(t => t.r ?? t.t).join('').replace(PUNCT, '');
+  if (/^は+$/.test(plain) && c.toks.every(t => t.r === undefined)) return moras(plain); // 笑聲「ははは」；母[はは]は 的は 還是助詞
+  const list = moras(c.toks.map((t, i) => t.r ?? spoken(t.t, c.toks[i - 1]?.r !== undefined)).join('').replace(PUNCT, ''));
   const last = c.toks.findLast(t => t.t.replace(PUNCT, ''));
-  if (/^は+$/.test(body) && c.toks.every(t => t.r === undefined)) return list; // 笑聲「ははは」；母[はは]は 的は 還是助詞
   if (last && last.r === undefined && list.length > 1) {
     if (list.at(-1) === 'は') list[list.length - 1] = 'わ';
     if (list.at(-1) === 'へ') list[list.length - 1] = 'え';
   }
-  return list.map((m, i) => (m === 'は' && last?.r === undefined && i > 0 && /[でにてとの]$/.test(list[i - 1]) && /^[いあなだ]/.test(list[i + 1] ?? '') ? 'わ' : m));
+  return list;
 }
 
 export function speakable(chunks: Chunk[]) {

@@ -5,7 +5,7 @@ import { daysUntil } from '../core/route.ts';
 import { lamp, mastery } from '../core/weakness.ts';
 import { checkBatch, type Report } from '../core/validate.ts';
 import { AXES, TAGS, type Axis, type CardBatch, type GrammarTag } from '../data/types.ts';
-import { FILE_VOICE, cacheAllAudio, jaVoices, retryEngine, say, setSpeechPrefs } from '../speech/speak.ts';
+import { FILE_VOICE, audioSize, cacheAllAudio, jaVoices, retryEngine, say, setSpeechPrefs } from '../speech/speak.ts';
 import { exportBackup, parkCard, parseBackup, removePack, restoreBackup, reviveCard, savePack, saveSettings, type Backup, type Settings } from '../store/actions.ts';
 import { db, storageMode, type DayRow } from '../store/db.ts';
 import { useAxes, useDays, useSettings, useTagMap, useToday } from '../store/hooks.ts';
@@ -160,7 +160,9 @@ function Voice() {
   const { voices: count, layer } = useSpeech();
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [dl, setDl] = useState<string | null>(null);
+  const [mb, setMb] = useState(0);
   useEffect(() => { void jaVoices().then(setVoices); }, [count]);
+  useEffect(() => { void audioSize().then(setMb).catch(() => {}); }, []);
   return (
     <Panel>
       <H>朗讀</H>
@@ -181,7 +183,7 @@ function Voice() {
       </Field>
       <div className="flex flex-wrap items-center gap-2 border-t border-rule pt-3">
         <button type="button" className="btn" onClick={() => { retryEngine(); void say('すみません、/もう一度[いちど]/ゆっくり/言[い]っていただけますか。'); }}>試聽一句</button>
-        {!single && <button type="button" className="btn" disabled={dl !== null && dl !== '下載失敗，連上網路再試'} onClick={() => void cacheAllAudio((n, t) => setDl(`下載中 ${n}／${t}`)).then(ok => setDl(ok ? '音檔已存好，離線也能播' : '下載失敗，連上網路再試'))}>{dl ?? '下載離線音檔（6 MB）'}</button>}
+        {!single && <button type="button" className="btn" disabled={dl !== null && dl !== '下載失敗，連上網路再試'} onClick={() => void cacheAllAudio((n, t) => setDl(`下載中 ${n}／${t}`)).then(ok => setDl(ok ? '音檔已存好，離線也能播' : '下載失敗，連上網路再試'))}>{dl ?? `下載離線音檔${mb ? `（${Math.round(mb)} MB）` : ''}`}</button>}
         {layer && <p className="text-sm text-sub">剛剛用的是{LAYER_ZH[layer]}。</p>}
       </div>
       <details className="mt-3"><summary className="min-h-10 text-sm font-medium">沒有聲音？安裝日語語音</summary>

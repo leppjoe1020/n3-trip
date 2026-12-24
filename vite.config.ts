@@ -39,6 +39,8 @@ export default defineConfig(({ mode, command, isPreview }) => {
   }
   return {
     base: command === 'serve' && !isPreview ? '/' : base, // npm run dev 用根目錄；預覽和正式版用同一個路徑
+    // 語料單獨一包：只改程式時，手機不用重新下載三百多 KB 的句子
+    build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'content', test: /src\/data\/(batches\/|passages|seedData)/ }] } } }, chunkSizeWarningLimit: 1200 },
     plugins: [
       react(),
       tailwindcss(),
@@ -69,7 +71,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
           globIgnores: ['splash/**'], // 只有加到主畫面時用得到，iOS 會自己存
           navigateFallback: `${base}index.html`,
           cleanupOutdatedCaches: true,
-          // 音檔有 6 MB，不在第一次就全抓：播過的、或在「我的」按下載的才快取
+          // 音檔有十幾 MB，不在第一次就全抓：播過的、或在「我的」按下載的才快取
           runtimeCaching: [
             { urlPattern: ({ url }) => url.pathname.includes('/audio/'), handler: 'CacheFirst', options: { cacheName: 'n3-audio', cacheableResponse: { statuses: [200] } } },
           ],

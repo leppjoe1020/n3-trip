@@ -42,13 +42,13 @@ const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}：
 const open = async (ctx, hash = '') => { const p = await ctx.newPage(); p.setDefaultTimeout(9000); await p.goto(URL_ + hash); await p.waitForSelector('main h1'); return p; };
 const go = (p, hash) => p.evaluate(h => { location.hash = h; }, hash);
 /** 用真的觸控事件拖一段。from 不給就從卡片中間開始 */
-const drag = async (p, cdp, from, dx, dy, pause = 12, steps = 8) => {
+const drag = async (p, cdp, from, dx, dy, pause = 12, steps = 8, rest = 450) => {
   if (!from) { const b = await p.locator('article').boundingBox(); from = { x: b.x + b.width / 2, y: b.y + 60 }; }
   const send = (type, d) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: from.x + dx * d, y: from.y + dy * d }] });
   await send('touchStart', 0);
   if (dx || dy) for (let i = 1; i <= steps; i++) { await send('touchMove', i / steps); if (pause) await p.waitForTimeout(pause); }
   await send('touchEnd');
-  await p.waitForTimeout(450);
+  await p.waitForTimeout(rest);
 };
 /** 直接讀資料庫，確認畫面背後真的有存 */
 const table = (p, name) => p.evaluate(n => new Promise((res, rej) => {
@@ -95,6 +95,13 @@ await test('手機滑動：往右記得、往左忘了，滑不夠會彈回來',
   await flip();
   await swipe(66, 0, 3);
   eq((await table(p, 'logs')).map(l => l.grade), [2, 0, 2], '右滑＝記得，左滑＝忘了，快速一甩不用滑滿');
+  // 滑完馬上點：手指離開後 0.2 秒就點下一張，每次都要翻得過去
+  await flip();
+  for (let i = 0; i < 3; i++) {
+    await drag(p, cdp, null, 150, 0, 12, 8, 230);
+    await drag(p, cdp, null, 0, 0, 0, 0, 0);
+    await p.waitForSelector('[aria-label="評分"]', { timeout: 1500 }).catch(() => { throw new Error(`第 ${i + 1} 次滑完馬上點，沒有翻面`); });
+  }
 });
 
 await test('iPhone：從螢幕邊緣滑卡片會擋下系統的上一頁，邊緣照樣能點、能捲', IPHONE, async ctx => {

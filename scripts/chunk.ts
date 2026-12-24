@@ -12,12 +12,18 @@ const opens = (t: Token) => t.pos === '記号' && /^[「『（(]$/.test(t.surfac
 const punct = (t: Token) => t.pos === '記号' && !opens(t);
 
 /** 這個詞前面要不要切開 */
-function starts(t: Token, p: Token | undefined): boolean {
+function starts(t: Token, p: Token | undefined, pp: Token | undefined): boolean {
   if (!p) return false;
   if (opens(p) || p.pos === '接頭詞') return false;
   if (opens(t)) return true;
   if (punct(t)) return false;
   if (punct(p)) return !/^[・〜～ー]$/.test(p.surface_form);
+  if (t.surface_form === 'ご飯' && /^[朝昼夕晩]$/.test(p.surface_form)) return false; // 朝ご飯
+  if (t.basic_form === 'いう' && p.surface_form === 'そう') return false; // そういえば
+  if (t.basic_form === 'する' && (p.surface_form === 'もしか' || (p.conjugated_form === '連用形' && pp?.pos === '接頭詞'))) return false; // もしかすると、お借りする
+  if (/^な/.test(t.surface_form) && (/ん$/.test(p.surface_form) || t.surface_form === 'な') && /動詞/.test(p.pos)) return false; // 帰んなきゃ、するな
+  if (/^(いただく|いただける|もらう|もらえる)$/.test(t.basic_form) && p.pos_detail_1 === '接続助詞') return false; // 〜ていただけますか
+  if (/^ー+$|^らん$/.test(t.surface_form) || (p.surface_form === 'らん' && t.surface_form === 'ない')) return false; // 〜らんない
   switch (t.pos) {
     case '名詞':
       if (/接尾|非自立|特殊/.test(t.pos_detail_1) || p.pos === '連体詞') return false;
@@ -65,7 +71,7 @@ function roleOf(chunk: Token[], next: Token[] | undefined, after: Token[]): stri
 /** 回傳每個分界的位置，以及那個詞塊的助詞功能 */
 export function chunker(tokens: Token[]): { at: number; role?: string }[] {
   const groups: Token[][] = [];
-  tokens.forEach((t, i) => { if (!groups.length || starts(t, tokens[i - 1])) groups.push([t]); else groups.at(-1)!.push(t); });
+  tokens.forEach((t, i) => { if (!groups.length || starts(t, tokens[i - 1], tokens[i - 2])) groups.push([t]); else groups.at(-1)!.push(t); });
   let at = 0;
   return groups.map((g, i) => { at += g.reduce((n, t) => n + t.surface_form.length, 0); return { at, role: roleOf(g, groups[i + 1], groups.slice(i + 1, i + 4).flat()) }; });
 }
