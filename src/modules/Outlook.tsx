@@ -1,4 +1,4 @@
-import { FULL_GAIN, MIN_ITEMS, VERDICT, monthZh, type Level } from '../core/forecast.ts';
+import { FULL_GAIN, MIN_ITEMS, VERDICT, monthZh, nextExam, type Level } from '../core/forecast.ts';
 import { MOCKS, MOCK_LEFT, PASS_EACH, PASS_TOTAL, SUBJECT_ZH, type Subject } from '../core/mock.ts';
 import { dayOf } from '../core/route.ts';
 import type { HomeForecast } from '../store/forecast.ts';
@@ -26,6 +26,7 @@ export function Outlook({ f }: { f: HomeForecast | undefined }) {
       <div className="rounded-sign border-2 border-ink bg-panel p-4 sm:p-5">
         <h2 id="outlook" className="text-sm font-medium text-sub">照這樣下去，{monthZh(examDate)}會不會過？</h2>
         <p className={`mt-1 border-l-[6px] pl-3 text-2xl font-bold leading-snug ${COLOR[f.level]}`}>{VERDICT[f.level]}</p>
+        {f.later && <p className="mt-1 pl-[18px] text-sm">同樣的步調，到{monthZh(nextExam(examDate))}那次：<b>{VERDICT[f.later]}</b>。</p>}
         <div className="mt-4 grid gap-x-8 gap-y-5 md:grid-cols-2">
           <div>
             {f.sum ? <ScoreBar zh="考前估計總分" s={f.sum} pass={PASS_TOTAL} max={180} /> : (

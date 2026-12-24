@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { reachShare } from '../core/forecast.ts';
 import { dayOf, plan } from '../core/route.ts';
 import { session } from '../core/session.ts';
 import { newState, review, type Grade } from '../core/srs.ts';
@@ -8,7 +9,7 @@ import { say, stop } from '../speech/speak.ts';
 import { finishStation, getSettings, submit, type Settings } from '../store/actions.ts';
 import { dayIndex, db, type CardKind, type CardRow } from '../store/db.ts';
 import { useComeback } from '../store/hooks.ts';
-import { freshIds, hasContent, totalNew, useLibrary, wordBook, type Library } from '../store/library.ts';
+import { countNew, freshIds, hasContent, totalNew, useLibrary, type Library } from '../store/library.ts';
 import { NextStop, PageHead, Panel } from '../ui/bits.tsx';
 import { useBackCushion, useEdgeGuard } from '../ui/edge.ts';
 import { SpeechNotice } from '../ui/jp.tsx';
@@ -27,10 +28,11 @@ async function startSession(lib: Library): Promise<{ ids: string[]; settings: Se
   const [rows, tags, days, settings] = await Promise.all([db.cards.toArray(), db.tags.toArray(), db.days.toArray(), getSettings()]);
   const day = days.find(d => d.day === today);
   const weak = new Set(tags.filter(t => ['red', 'amber'].includes(lamp(t))).map(t => t.tag));
-  const fresh = freshIds(lib, weak, new Set(rows.map(r => r.id)));
+  const exam = dayOf(settings.examDate);
+  const fresh = freshIds(lib, weak, new Set(rows.map(r => r.id)), reachShare({ today, exam, days, learned: countNew(rows), total: totalNew(lib) }));
   // 內容包被移除的卡沒有內容可看，先濾掉，才不會佔掉這一輪的名額
   const mine = rows.filter(r => hasContent(r, lib));
-  const { ids, back } = session({ rows: mine, fresh, days, today, exam: dayOf(settings.examDate), setsPerDay: settings.setsPerDay });
+  const { ids, back } = session({ rows: mine, fresh, days, today, exam, setsPerDay: settings.setsPerDay });
   return { ids, settings, pass: !ids.length && plan(day?.done ?? {}, settings.setsPerDay, { today, back: !!back }).next?.station === 'cards' };
 }
 
@@ -226,7 +228,7 @@ function Done({ seen, more }: { seen: { n: number; ng: number }; more: () => voi
     return {
       tomorrow: rows.filter(r => r.status === 'active' && r.state.due === today + 1).length,
       priority: rows.filter(r => r.status === 'active' && r.priority === 1).length,
-      left: totalNew(lib) - rows.filter(r => r.kind === 'ctx' || (r.kind === 'word' && wordBook.has(r.ref))).length,
+      left: totalNew(lib) - countNew(rows),
       due: rows.filter(r => r.status === 'active' && r.state.interval > 0 && r.state.due <= today).length,
     };
   }, [today, lib]);

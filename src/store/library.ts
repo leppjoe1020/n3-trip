@@ -58,12 +58,13 @@ export function useLibrary(): Library {
   return useMemo(() => libraryOf(packs), [packs]);
 }
 
-/** 還沒學過的新卡，照順序排好。have：已經有紀錄的卡片代號 */
-export const freshIds = (lib: Library, weak: Set<GrammarTag>, have: ReadonlySet<string>): string[] =>
-  freshOrder(lib.cards, weak, [...wordBook.keys()]).map(id => (id.startsWith('word:') ? id : `ctx:${id}`)).filter(id => !have.has(id));
+/** 還沒學過的新卡，照順序排好。have：已經有紀錄的卡片代號；reach：考前學得到幾成 */
+export const freshIds = (lib: Library, weak: Set<GrammarTag>, have: ReadonlySet<string>, reach = 1): string[] =>
+  freshOrder(lib.cards, weak, [...wordBook.keys()], reach).map(id => (id.startsWith('word:') ? id : `ctx:${id}`)).filter(id => !have.has(id));
+const isNew = (r: Pick<CardRow, 'kind' | 'ref'>) => r.kind === 'ctx' || (r.kind === 'word' && wordBook.has(r.ref));
 /** 學過幾張（語境卡加單字表） */
-export const learnedNew = async () =>
-  (await db.cards.where('kind').anyOf('ctx', 'word').toArray()).filter(r => r.kind === 'ctx' || wordBook.has(r.ref)).length;
+export const countNew = (rows: CardRow[]) => rows.filter(isNew).length;
+export const learnedNew = async () => countNew(await db.cards.where('kind').anyOf('ctx', 'word').toArray());
 /** 語境卡加單字，總共幾張 */
 export const totalNew = (lib: Library) => lib.cards.length + wordBook.size;
 

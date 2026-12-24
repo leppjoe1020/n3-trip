@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_ITEMS, forecast, monthZh, tempo, type ForecastInput } from '../src/core/forecast.ts';
+import { MIN_ITEMS, forecast, monthZh, nextExam, tempo, type ForecastInput } from '../src/core/forecast.ts';
 import { scaled, sumScores, questions } from '../src/core/mock.ts';
 import { comeback } from '../src/core/pace.ts';
 import { dayOf, plan, setsFor } from '../src/core/route.ts';
@@ -76,6 +76,19 @@ describe('首頁預測', () => {
   it('考前四週內不再放新教材', () => {
     const t = tempo({ ...base, today: exam - 20 });
     expect(t).toMatchObject({ daysLeft: 0, need: 0, reach: 300 });
+  });
+  it('這次把握不大，而下一次比較好，就把下一次也說出來', () => {
+    const slow = { ...base, days: every(28, 7).filter((_, i) => i % 3 === 0), learned: 200, seen: seen(24, 40), next: dayOf('2027-12-05') };
+    const f = forecast(slow);
+    expect(f.level).toBe('short');
+    expect(f.later).toBe('close');
+    expect(forecast({ ...slow, seen: seen(40, 40) }).later).toBeNull(); // 這次就夠了，不用提下一次
+    expect(forecast({ ...slow, seen: seen(8, 40) }).later).toBeNull(); // 下一次也不會比較好，不說好聽話
+  });
+  it('下一次考試：七月和十二月的第一個星期日', () => {
+    expect(nextExam('2027-07-04')).toBe('2027-12-05');
+    expect(nextExam('2027-12-05')).toBe('2028-07-02');
+    expect(nextExam('2027-07-01')).toBe('2027-07-04');
   });
   it('月份跟著設定的考試日', () => {
     expect([monthZh('2027-07-04'), monthZh('2027-12-05')]).toEqual(['七月', '十二月']);

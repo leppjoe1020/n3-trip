@@ -11,15 +11,16 @@ const lateness = (r: CardRow, day: number) => (day - r.state.due) / Math.max(1, 
  * 昨天答錯的排最前面，其餘依逾期天數由多到少，最後才是新卡。
  * rescue：積欠很多時改用另一個順序，先救「還記得、再晚就忘」的卡。已經忘掉的晚幾天看也一樣，
  * 先看它們只會一直答錯，剛回來就更不想做。
+ * rounds：今天還會看幾輪。到期的本來就分給好幾輪看，全部加起來才算積欠。
  */
-export function buildQueue(rows: CardRow[], freshIds: string[], day: number, newLeft: number, limit = 60, rescue = false): string[] {
+export function buildQueue(rows: CardRow[], freshIds: string[], day: number, newLeft: number, limit = 60, rescue = false, rounds = 1): string[] {
   const due = rows
     .filter(r => r.status === 'active' && r.state.interval > 0 && r.state.due <= day)
     .sort((a, b) => (rescue ? lateness(a, day) - lateness(b, day) : b.priority - a.priority || a.state.due - b.state.due) || a.id.localeCompare(b.id));
   const known = new Set(rows.map(r => r.id));
   const fresh = freshIds.filter(id => !known.has(id)).slice(0, Math.max(0, newLeft));
   // 積欠太多時先還債：超過一節的量就不加新卡，超過一半就減半
-  const over = due.length / limit;
+  const over = due.length / (limit * rounds);
   const add = over > 1 ? 0 : over > 0.5 ? Math.ceil(fresh.length / 2) : fresh.length;
   return [...due.map(r => r.id).slice(0, limit), ...fresh.slice(0, add)];
 }
@@ -28,21 +29,24 @@ export function buildQueue(rows: CardRow[], freshIds: string[], day: number, new
 const batchOf = (id: string) => (id.includes('-') ? id.slice(0, id.lastIndexOf('-')) : id.replace(/\d+$/, ''));
 
 type Fresh = Pick<ContextCard, 'id' | 'grammar_tag'> & Partial<Pick<ContextCard, 'group' | 'jlpt_level'>>;
-/** 排在整段時間的前面幾成。N3 句型先學完才有時間再見幾次；N4 是底子，也往前放 */
-const early = (c: Fresh) => (c.group === 'grammar' ? 0.55 : c.jlpt_level === 'N4' ? 0.75 : 1);
+/**
+ * 排在整段時間的前面幾成。N3 句型先學完才有時間再見幾次；N4 是底子，也往前放。
+ * reach：照最近的步調，考前學得到全部的幾成。學不完的人，句型要再往前擠，否則最值錢的反而沒學到
+ */
+const early = (c: Fresh, reach: number) => (c.group === 'grammar' ? Math.min(0.55, reach * 0.7) : c.jlpt_level === 'N4' ? 0.75 : 1);
 
 /**
  * 新卡的順序。每一批平均打散：やっと、ようやく、とうとう 這種相近的字擠在同一天學，反而會互相干擾。
  * 有弱點時，弱點相關的卡和其他卡一張隔一張，不會連續好幾天都是同一種文法。
  * words：單字表，平均插在語境卡之間，回傳的代號前面有 word:
  */
-export function freshOrder(cards: Fresh[], weak: Set<GrammarTag>, words: string[] = []): string[] {
+export function freshOrder(cards: Fresh[], weak: Set<GrammarTag>, words: string[] = [], reach = 1): string[] {
   const size = new Map<string, number>(), seen = new Map<string, number>();
   for (const c of cards) size.set(batchOf(c.id), (size.get(batchOf(c.id)) ?? 0) + 1);
   const spread: { id: string; tag?: GrammarTag; at: number }[] = cards.map(c => {
     const b = batchOf(c.id), k = seen.get(b) ?? 0;
     seen.set(b, k + 1);
-    return { id: c.id, tag: c.grammar_tag, at: ((k + 0.5) / size.get(b)!) * early(c) };
+    return { id: c.id, tag: c.grammar_tag, at: ((k + 0.5) / size.get(b)!) * early(c, reach) };
   });
   // 單字表是照主題寫的，用黃金比例跳著取，同主題的字才不會連在一起
   words.forEach((w, i) => spread.push({ id: `word:${w}`, at: 0.01 + 0.99 * ((i * 0.618034 + 0.31) % 1) }));

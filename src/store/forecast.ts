@@ -1,7 +1,7 @@
 // 首頁的預測：從資料庫撈出「第一次作答」和「隔天以後還記得幾張」，算法在 core/forecast.ts
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo } from 'react';
-import { RECENT_ITEMS, forecast, type Count, type Forecast } from '../core/forecast.ts';
+import { RECENT_ITEMS, forecast, nextExam, type Count, type Forecast } from '../core/forecast.ts';
 import { MOCKS, PART_IDS, isRight, questions, type MockLog, type Subject } from '../core/mock.ts';
 import { dayOf } from '../core/route.ts';
 import { listening, passages, quiz } from '../data/content.ts';
@@ -63,7 +63,7 @@ export function useForecast(): HomeForecast | undefined {
     return { seen: evidence(logs, mocks), kept: retention(logs, today), learned: await learnedNew(), mocks };
   }, [today]);
   return useMemo(() => got && {
-    ...forecast({ today, exam: dayOf(examDate), days, learned: got.learned, total: totalNew(lib), seen: got.seen, kept: got.kept, back }),
+    ...forecast({ today, exam: dayOf(examDate), days, learned: got.learned, total: totalNew(lib), seen: got.seen, kept: got.kept, back, next: dayOf(nextExam(examDate)) }),
     seen: got.seen, mocks: got.mocks, back,
   }, [got, today, days, lib, examDate, back]);
 }

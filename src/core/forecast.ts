@@ -41,6 +41,8 @@ export interface ForecastInput {
   kept: Count;
   /** 中斷後剛回來的那兩天：不列步調的問題，先來再說 */
   back?: boolean;
+  /** 下一次考試的日序。這次把握不大時，順便算算看那一次 */
+  next?: number;
 }
 
 export interface Tempo {
@@ -78,6 +80,8 @@ export interface Forecast {
   share: number;
   keep: { rate: number; measured: boolean };
   gaps: Gap[];
+  /** 同樣的步調，等到下一次考試會好一點的話，那一次的結論 */
+  later: Level | null;
 }
 
 const came = (d: DayRow) => d.seconds >= 180 || Object.values(d.done).some(Boolean);
@@ -99,6 +103,12 @@ export function tempo({ today, exam, days, learned, total }: Pick<ForecastInput,
   return { span, came: mine.length, perDay, daysLeft, reach: Math.round(Math.min(total, learned + perDay * daysLeft)), total, need, assumed };
 }
 
+/** 照最近的步調，考前學得到全部新教材的幾成。新卡的順序用這個決定句型要多早出完 */
+export const reachShare = (x: Parameters<typeof tempo>[0]): number => {
+  const t = tempo(x);
+  return t.total && t.daysLeft ? t.reach / t.total : 1;
+};
+
 const logit = (x: number) => Math.log(x / (60 - x)), back60 = (z: number) => 60 / (1 + Math.exp(-z));
 const FULL = logit(30 + FULL_GAIN); // 30 分時的 logit 是 0
 /** 一科：現在的分數，加上考前補得起來的部分 */
@@ -115,7 +125,14 @@ const LINK: Record<Subject, [name: string, todo: string, hash: string]> = {
 };
 const whole = (n: number) => (n < 10 ? String(Math.round(n * 10) / 10) : String(Math.round(n)));
 
+const RANK: Level[] = ['unknown', 'far', 'short', 'close', 'safe'];
 export function forecast(x: ForecastInput): Forecast {
+  const f = estimate(x);
+  const later = x.next && (f.level === 'far' || f.level === 'short') ? estimate({ ...x, exam: x.next }).level : null;
+  return { ...f, later: later && RANK.indexOf(later) > RANK.indexOf(f.level) ? later : null };
+}
+
+function estimate(x: ForecastInput): Omit<Forecast, 'later'> {
   const t = tempo(x);
   const left = Math.max(0, x.total - x.learned);
   const share = left ? (t.reach - x.learned) / left : 0;
@@ -157,5 +174,14 @@ export const VERDICT: Record<Level, string> = {
   short: '還差一點',
   far: '照這樣過不了',
 };
+/** 日檢一年兩次，七月和十二月的第一個星期日。date 之後的下一次 */
+export function nextExam(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  for (const [year, month] of [[y, 7], [y, 12], [y + 1, 7]]) {
+    const first = 1 + ((7 - new Date(Date.UTC(year, month - 1, 1)).getUTCDay()) % 7);
+    if (month > m || year > y || (month === m && first > d)) return `${year}-${String(month).padStart(2, '0')}-${String(first).padStart(2, '0')}`;
+  }
+  return date;
+}
 const MONTHS = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
 export const monthZh = (date: string) => MONTHS[Number(date.slice(5, 7)) - 1] ?? '考試';
