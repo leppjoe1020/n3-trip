@@ -10,11 +10,17 @@ export interface Furi { markup: string; unsure: string[]; auto: [word: string, r
 /** 字典裡的舊寫法或不合這裡用法的讀音 */
 const FIX: Record<string, Record<string, string>> = { 預: { あづ: 'あず' }, 後: { のち: 'あと' }, 私: { わたくし: 'わたし' }, 日本: { にっぽん: 'にほん' } };
 /** 字典常讀錯、但看前後文就能確定的，先補上讀音。原稿已經寫了 [讀音] 的不動 */
-const COMMON: [RegExp, string][] = [
+const SEN: Record<string, string> = { '': '', 千: 'せん', 一千: 'いっせん', 二千: 'にせん', 四千: 'よんせん', 五千: 'ごせん', 七千: 'ななせん', 九千: 'きゅうせん' };
+const COMMON: [RegExp, string | ((...m: string[]) => string)][] = [
   [/何(?=(?:です|でも|で[^、]|でし|の[^か]|とか))/gu, '何[なん]'],
   [/(?<=(?<!いつ)の)間(?=[、にはもずで])/gu, '間[あいだ]'],
   [/(?<![\p{Script=Han}])行(?=っ[てた])/gu, '行[い]'],
-  [/(?<!\[)三千円(?!\[)/gu, '三千円[さんぜんえん]'],
+  [/何(?=と言|だと思)/gu, '何[なん]'],
+  [/今日中(?!\[)/gu, '今日中[きょうじゅう]'],
+  // 百、千 的連濁：字典一律唸成 はちひゃく、さんせん
+  [/(?<![\p{Script=Han}\d])([一二四五七九]?千)?([三六八])百(円)?(?![\[\p{Script=Han}])/gu, (_: string, sen = '', n: string, yen = '') => `${sen}${n}百${yen}[${SEN[sen as string]}${{ 三: 'さんびゃく', 六: 'ろっぴゃく', 八: 'はっぴゃく' }[n]}${yen && 'えん'}]`],
+  [/(?<![\p{Script=Han}\d])([三八])千(円)?(?![\[\p{Script=Han}])/gu, (_: string, n: string, yen = '') => `${n}千${yen}[${n === '三' ? 'さんぜん' : 'はっせん'}${yen && 'えん'}]`],
+  [/旅行会社(?!\[)/gu, '旅行会社[りょこうがいしゃ]'],
   [/(?<=[一二三四五六七八九十]時)半(?!\[)/gu, '_半[はん]'],
   [/一回戦(?!\[)/gu, '一回戦[いっかいせん]'],
 ];
@@ -30,7 +36,7 @@ export async function loadFuri(): Promise<(src: string, solid?: boolean) => Furi
     kuromoji.builder({ dicPath: new URL('../node_modules/kuromoji/dict', import.meta.url).pathname }).build((e, t) => (e ? no(e) : ok(t))));
 
   return (raw, solid = false) => {
-    const src = withCounts(COMMON.reduce((x, [re, to]) => x.replace(re, to), raw));
+    const src = withCounts(COMMON.reduce((x, [re, to]) => (typeof to === 'string' ? x.replace(re, to) : x.replace(re, to)), raw));
     let plain = '';
     const marks = new Map<number, string>(); // 位置 → 插在那個字前面的符號
     const runs: { at: number; end: number; r: string; hand: boolean }[] = [];

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SRS, autoGrade, newState, review, tuneModifier, type Grade, type SrsState } from '../src/core/srs.ts';
 import { buildQueue, streak } from '../src/core/queue.ts';
 import { BACK_LIMIT, FINAL_DAYS, NEW_CAP, comeback, pace } from '../src/core/pace.ts';
-import { BACK_SETS, SETS, STOPS, daysUntil, plan } from '../src/core/route.ts';
+import { BACK_SETS, SETS, STOPS, daysUntil, plan, setsFor } from '../src/core/route.ts';
 import { axisScores, lamp, mastery, recordTag, weakestAxis, type TagStat } from '../src/core/weakness.ts';
 import { WARMUP_LENGTH, ability, nextQuestion, type Asked } from '../src/core/warmup.ts';
 import { seeded } from '../src/core/pool.ts';
@@ -170,10 +170,15 @@ describe('今天的路線', () => {
     expect(plan({ trip: 1, cards: 1, warmup: 1, shadow: 1 }, 3)).toMatchObject({ set: 2, setsDone: 1 });
   });
   it('全部做完', () => expect(plan({ warmup: 1, cards: 3, shadow: 1, trip: 1, read: 2, dictation: 1, anime: 1 }, 3)).toMatchObject({ next: null, set: 3, setsDone: 3 }));
-  it('預設每天 3 份時，每一種練習至少碰到一次，讀解兩篇', () => {
-    const all = SETS.slice(0, 3).flat();
-    expect(new Set(all)).toEqual(new Set(Object.keys(STOPS)));
-    expect(all.filter(s => s === 'read')).toHaveLength(2);
+  it('四天輪完一圈：每天三份時每一種練習都碰得到，只做一份也聽說讀都有', () => {
+    const over = (sets: number) => new Set([0, 1, 2, 3].flatMap(d => setsFor(d).slice(0, sets).flat()));
+    expect(over(3)).toEqual(new Set(Object.keys(STOPS)));
+    for (const s of ['cards', 'listen', 'read', 'shadow', 'dictation', 'quiz', 'trip'] as const) expect(over(1)).toContain(s);
+    for (const d of [0, 1, 2, 3]) {
+      expect(setsFor(d)[0].slice(0, 2)).toEqual(['warmup', 'cards']);
+      for (const one of setsFor(d)) expect(new Set(one).size, '同一份不重複').toBe(one.length);
+      expect(setsFor(d).slice(0, 3).flat().filter(s => s === 'read').length, '新文章有限，一天最多一篇').toBeLessThanOrEqual(1 + Number(d === 1));
+    }
   });
   it('離考試天數', () => expect(daysUntil('2027-07-04', Date.UTC(2026, 11, 24) / 86_400_000)).toBe(192));
   it('設定被改成奇怪的值時收斂到合法範圍', () => {

@@ -216,5 +216,6 @@ export function faceOf(row: Pick<CardRow, 'kind' | 'ref' | 'picked'>, lib: Libra
     case 'anime': return animeFace(row as CardRow);
     case 'word': return wordFace(row as CardRow);
     case 'read': return readFace(row as CardRow);
+    case 'listen': case 'quiz': return null; // 不在卡片頁複習
   }
 }

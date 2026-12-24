@@ -135,13 +135,14 @@ async function settle(mine: number) {
   for (let i = 0; i < 12 && mine === ticket && s?.speaking; i++) await wait(30);
 }
 
-function utter(text: string, voice: SpeechSynthesisVoice, rate: number, mine: number, moras: number, patience: number, began: () => void): Promise<Outcome> {
+function utter(text: string, voice: SpeechSynthesisVoice, rate: number, mine: number, moras: number, patience: number, began: () => void, pitch = 1): Promise<Outcome> {
   const s = synth()!;
   return new Promise(done => {
     const u = new SpeechSynthesisUtterance(text);
     u.voice = voice;
     u.lang = 'ja-JP';
     u.rate = rate;
+    u.pitch = pitch;
     holding = u;
     let guard: ReturnType<typeof setTimeout>;
     let poll: ReturnType<typeof setInterval> | undefined;
@@ -299,10 +300,13 @@ export interface SayOptions {
   onStart?: () => void;
   /** 這次唸的是哪一句的第幾塊到第幾塊。沒有日語語音時，從整句的音檔裡切出這一段 */
   clip?: { whole: Markup; from: number; to: number };
+  /** 聽解的對話分男女聲。裝置有男聲就用，沒有就把同一個聲音壓低 */
+  who?: 'm' | 'f';
 }
+const MALE = /otoya|hattori|keita|ichiro|takumi|(^|[^e])male|男/i;
 
 /** 唸一句。回傳實際用了哪一層、唸了多久 */
-export async function say(src: Markup, { rate = 1, exact = false, key = src, onStart, clip }: SayOptions = {}): Promise<Spoken> {
+export async function say(src: Markup, { rate = 1, exact = false, key = src, onStart, clip, who }: SayOptions = {}): Promise<Spoken> {
   stop();
   // 使用者還沒點過畫面時（例如直接打開關卡網址），瀏覽器不准出聲。這不是裝置沒聲音，所以不要報錯
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return { layer: 'text', ms: 0, cut: true };
@@ -323,19 +327,21 @@ export async function say(src: Markup, { rate = 1, exact = false, key = src, onS
   };
 
   audioSession('playback');
-  const whole = plain(clip?.whole ?? src);
+  const whole = `${who === 'm' ? '♂' : ''}${plain(clip?.whole ?? src)}`;
+  const isMale = (v: SpeechSynthesisVoice) => MALE.test(`${v.name} ${v.voiceURI}`);
   const [voices, filed] = await Promise.all([jaVoices(), hasFile(whole).catch(() => false)]);
   await settle(mine);
   if (mine !== ticket) return done('text', true);
   // 沒有網路就跳過雲端語音；其餘依分數一個一個試，最多試三個
-  const usable = Date.now() < deadUntil || (filed && prefs.voiceURI === FILE_VOICE) ? [] : voices.filter(v => v.localService || navigator.onLine).slice(0, 3);
+  const usable = Date.now() < deadUntil || (filed && prefs.voiceURI === FILE_VOICE) ? [] : voices.filter(v => v.localService || navigator.onLine).sort((a, b) => (who ? Number(isMale(b) === (who === 'm')) - Number(isMale(a) === (who === 'm')) : 0)).slice(0, 3);
   for (const v of usable) {
+    const pitch = who === 'm' && !isMale(v) ? 0.55 : 1;
     let out: Outcome = 'ok';
     for (const part of sentences(speakText(chunks))) {
-      out = await utter(part, v, r, mine, moras, !warm ? 2600 : filed ? 1300 : 2200, began);
+      out = await utter(part, v, r, mine, moras, !warm ? 2600 : filed ? 1300 : 2200, began, pitch);
       if (out === 'dead' && !filed && !t0) { // 沒有音檔可退：多半是佇列卡住，清空後再給一次機會
         await settle(mine);
-        if (mine === ticket) out = await utter(part, v, r, mine, moras, 1500, began);
+        if (mine === ticket) out = await utter(part, v, r, mine, moras, 1500, began, pitch);
       }
       if (out !== 'ok') break;
     }

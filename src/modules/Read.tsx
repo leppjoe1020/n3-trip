@@ -1,19 +1,20 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { evidence, nextPassage, worstTrap } from '../core/reading.ts';
+import { evidence, nextPassage, visible, worstTrap } from '../core/reading.ts';
 import type { Chunk } from '../core/ruby.ts';
-import { passages } from '../data/content.ts';
+import { passages as every } from '../data/content.ts';
 import { TRAPS, type Passage, type PassageDoc, type PassageLine, type ReadingQuestion, type Trap } from '../data/types.ts';
 import { cardId, enroll, finishStation, saveRead, submit } from '../store/actions.ts';
 import { db } from '../store/db.ts';
 import { useReads } from '../store/hooks.ts';
 import { useLibrary } from '../store/library.ts';
+import { useOpen } from '../store/mock.ts';
 import { setPrefs, usePrefs } from '../store/prefs.ts';
 import { Mark, NextStop, PageHead, Panel, lineVar } from '../ui/bits.tsx';
 import { JP, Speak, useSpeech } from '../ui/jp.tsx';
 import { useKeys } from '../ui/keys.ts';
 
-const KIND = { short: '短篇', compare: '兩份對照', search: '找資料' } as const;
+const KIND = { short: '短篇', compare: '兩份對照', search: '找資料', mid: '中篇文章', long: '長篇文章' } as const;
 const clock = (s: number) => (s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分${s % 60 ? ` ${s % 60} 秒` : '鐘'}`);
 /** 中了哪種陷阱，下次怎麼防 */
 const TIP: Record<Trap, string> = {
@@ -32,16 +33,24 @@ const TIP: Record<Trap, string> = {
 
 export function Read({ arg }: { arg: string }) {
   const done = useReads();
+  const open = useOpen();
+  const passages = useMemo(() => visible(every, open ?? new Set()), [open]);
   const p = passages.find(x => x.id === arg);
-  const next = done ? nextPassage(passages, done).id : null;
+  const next = done && open ? nextPassage(passages, done).id : null;
   useEffect(() => { if (arg === 'next' && next) location.replace(`#read-${next}`); }, [arg, next]);
   if (p) return <Paper key={p.id} p={p} />;
-  if (!done || arg === 'next') return <PageHead title="讀解" line="read" />;
-  return <Board done={done} next={next!} />;
+  if (!next || !done || arg === 'next') return <PageHead title="讀解" line="read" />;
+  return <Board done={done} next={next} passages={passages} />;
 }
 
-function Board({ done, next }: { done: NonNullable<ReturnType<typeof useReads>>; next: string }) {
-  const rows = [...done.values()];
+const GROUPS: { zh: string; kinds: Passage['kind'][] }[] = [
+  { zh: '短篇：公告、優惠券、訊息', kinds: ['short'] },
+  { zh: '文章：隨筆、來信', kinds: ['mid', 'long'] },
+  { zh: '對照與找資料：菜單、票券、時刻表', kinds: ['compare', 'search'] },
+];
+
+function Board({ done, next, passages }: { done: NonNullable<ReturnType<typeof useReads>>; next: string; passages: Passage[] }) {
+  const rows = [...done.values()].filter(r => passages.some(p => p.id === r.id));
   const ok = rows.reduce((n, r) => n + r.ok, 0), total = rows.reduce((n, r) => n + r.total, 0);
   const trap = worstTrap(rows);
   const up = passages.find(p => p.id === next)!;
@@ -55,11 +64,11 @@ function Board({ done, next }: { done: NonNullable<ReturnType<typeof useReads>>;
           <span className="text-sm text-sub">{KIND[up.kind]}，{up.questions.length} 題，建議 {clock(up.seconds)}內</span>
         </div>
       </Panel>
-      {(['short', 'long'] as const).map(g => (
-        <section key={g} className="mb-6">
-          <h2 className="border-b-2 border-ink pb-1 text-lg font-bold">{g === 'short' ? '短篇：公告、優惠券、訊息' : '對照與找資料：菜單、票券、時刻表'}</h2>
+      {GROUPS.filter(g => passages.some(p => g.kinds.includes(p.kind))).map(g => (
+        <section key={g.zh} className="mb-6">
+          <h2 className="border-b-2 border-ink pb-1 text-lg font-bold">{g.zh}</h2>
           <ul className="grid md:grid-cols-2 md:gap-x-6">
-            {passages.filter(p => (p.kind === 'short') === (g === 'short')).map(p => {
+            {passages.filter(p => g.kinds.includes(p.kind)).map(p => {
               const r = done.get(p.id);
               return (
                 <li key={p.id} className="border-b border-rule">
@@ -133,7 +142,7 @@ function Paper({ p }: { p: Passage }) {
       </p>
       <div className="paper grid items-start gap-5 lg:grid-cols-[1.1fr_1fr]" style={lineVar('read')}>
         <div className="grid gap-4">
-          {p.kind !== 'short' && !finished && <p className="border-l-4 border-line pl-3 text-sm"><b>先看要找什麼：</b><JP src={q.ask} /></p>}
+          {(p.kind === 'compare' || p.kind === 'search') && !finished && <p className="border-l-4 border-line pl-3 text-sm"><b>先看要找什麼：</b><JP src={q.ask} /></p>}
           {p.docs.map((d, i) => <Doc key={i} p={p} d={d} lit={lit} zh={zh} onPeek={c => setPeeked(s => new Set(s).add(c.text))} />)}
           {finished && <button type="button" className="btn btn-sm justify-self-start" aria-pressed={zh} onClick={() => setZh(!zh)}>{zh ? '收起中文' : '逐句對照中文'}</button>}
         </div>
@@ -254,7 +263,7 @@ function Line({ p, l, cell = 0, lit, zh, onPeek, className = '' }: Omit<DocProps
 }
 const Tag = ({ on }: { on: number[] }) => <span className="ml-1 whitespace-nowrap align-middle">{on.map(k => <span key={k} className="mr-1 inline-block rounded-sm px-1 text-xs font-bold text-ink" style={{ background: `var(--mark-${k})` }}>第 {k} 題</span>)}</span>;
 
-function Doc(o: DocProps) {
+export function Doc(o: DocProps) {
   const { d, p } = o;
   const from = <span><JP src={d.from} /></span>;
   /** 連續的條列、表格列併成一組 */

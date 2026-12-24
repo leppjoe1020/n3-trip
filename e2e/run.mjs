@@ -290,6 +290,63 @@ await test('讀解：先答題才畫線，錯的說明是哪種陷阱，生字�
   await p.waitForSelector(`text=讀解：${quiz.title_zh}`);
 });
 
+await test('聽解：先播放才能作答，答完才看得到逐句稿，錯的隔天再出現；沒有日語語音也聽得到', PHONE, async ctx => {
+  const p = await open(ctx, '#listen');
+  await p.waitForSelector('text=第 1／4 題');
+  ok(await p.locator('main ol button').first().isDisabled(), '還沒播放不能作答');
+  await p.getByRole('button', { name: '開始播放' }).tap();
+  await p.waitForSelector('text=旁白', { timeout: 8000 });
+  await p.waitForSelector('main ol button:not([disabled])');
+  eq(await p.locator('text=逐句對照').count(), 0, '作答前不能露出逐句稿');
+  await p.locator('main ol button').first().tap();
+  await p.waitForSelector('text=逐句對照');
+  eq(await p.locator('text=這台裝置現在播不出日語').count(), 0, '改播內建音檔');
+  await p.getByRole('button', { name: '下一題' }).tap();
+  await p.waitForSelector('text=第 2／4 題');
+  const rows = (await table(p, 'cards')).filter(c => c.kind === 'listen');
+  eq(rows.length, 1, '存下來');
+  await go(p, 'cards');
+  await p.waitForSelector('text=點一下翻面');
+  eq(await p.locator('text=這張卡的內容已經被移除').count(), 0, '聽解題不會混進卡片頁');
+});
+
+await test('考題：作答前不洩漏讀音，六題做完算一站', PHONE, async ctx => {
+  const p = await open(ctx, '#quiz');
+  for (let i = 1; i <= 6; i++) {
+    await p.waitForSelector(`text=第 ${i}／6 題`);
+    if (/漢字讀音/.test(await p.locator('main header').innerText())) eq(await p.locator('main rt').count(), 0, '讀音題不能標假名');
+    await p.locator('main ol button').first().tap();
+    await p.waitForSelector('main ol >> text=正解');
+    await p.getByRole('button', { name: i < 6 ? '下一題' : '看結果' }).tap();
+  }
+  await p.waitForSelector('text=考題完成');
+  eq((await table(p, 'days'))[0].done.quiz, 1, '算一站');
+  eq((await table(p, 'cards')).filter(c => c.kind === 'quiz').length, 6, '六題都排進複習');
+});
+
+await test('模擬考：計時、中途離開接著做、交卷後看得到範圍和補強方向', PHONE, async ctx => {
+  const p = await open(ctx, '#exam');
+  await p.locator('a[href="#exam-m1-vocab"]').tap();
+  await p.getByRole('button', { name: '開始計時' }).tap();
+  await p.waitForSelector('[role="timer"]');
+  eq(await p.locator('main rt').count(), 0, '考試中不標假名');
+  for (let i = 0; i < 3; i++) { await p.locator('main ol button').nth(1).tap(); await p.getByRole('button', { name: '下一題' }).tap(); }
+  await p.waitForSelector('text=4／18');
+  await p.reload();
+  await p.getByRole('button', { name: /接著做/ }).tap();
+  await p.waitForSelector('text=4／18');
+  await p.getByRole('button', { name: '第 18 題，還沒答' }).tap();
+  await p.getByRole('button', { name: /交卷（還有 15 題沒答）/ }).tap();
+  await p.waitForSelector('text=的成績');
+  await p.waitForSelector('text=接下來一週先補這些');
+  const kv = (await table(p, 'kv')).find(x => x.key === 'mock');
+  eq(kv.value.m1.vocab.picks.filter(x => x !== null).length, 3, '答案有存');
+  await p.getByRole('button', { name: /看解析/ }).tap();
+  await p.waitForSelector('text=沒有作答');
+  await go(p, 'exam');
+  await p.waitForSelector('a[href="#exam-m1-result"]');
+});
+
 await test('兩個分頁：這邊作答，那邊立刻更新', {}, async ctx => {
   const a = await open(ctx, '#gaps-g07'), b = await open(ctx, '#me');
   await b.waitForSelector('text=弱點雷達');
@@ -364,7 +421,7 @@ await test('沒有日語語音：改播內建音檔；離線重開也能用、�
   await p.waitForSelector('button[aria-label="停止播放"]', { timeout: 6000 });
   await p.waitForSelector('button[aria-label="停止播放"]', { state: 'detached', timeout: 12_000 });
   eq(await p.locator('text=這台裝置現在播不出日語').count(), 0, '離線也播得出來');
-  for (const h of ['home', 'warmup', 'cards', 'anime', 'trip-m07', 'studio-shadow', 'studio-dictation', 'studio-split', 'gaps', 'me']) { await go(p, h); await p.waitForSelector('main h1'); await p.waitForTimeout(150); eq(await p.locator('text=這一頁出錯了').count(), 0, `離線開 #${h}`); }
+  for (const h of ['home', 'warmup', 'cards', 'anime', 'trip-m07', 'studio-shadow', 'studio-dictation', 'studio-split', 'listen', 'quiz', 'exam', 'gaps', 'me']) { await go(p, h); await p.waitForSelector('main h1'); await p.waitForTimeout(150); eq(await p.locator('text=這一頁出錯了').count(), 0, `離線開 #${h}`); }
 });
 
 await test('拆句：沒有日語語音時，點單一詞塊也有聲音，倒疊能中途停止', {}, async ctx => {
@@ -482,7 +539,7 @@ await test('每一頁在 320、390、700、1200 px 都沒有左右捲動', {}, a
     await p.setViewportSize({ width: w, height: 800 });
     for (const mode of ['標假名', '標羅馬拼音', '純漢字盲測，不標讀音']) {
       await p.getByRole('button', { name: mode }).click();
-      for (const h of ['home', 'warmup', 'cards', 'anime', 'trip', 'trip-m09', 'studio-shadow', 'studio-dictation', 'studio-split', 'gaps', 'gaps-g11', 'me']) {
+      for (const h of ['home', 'warmup', 'cards', 'anime', 'trip', 'trip-m09', 'studio-shadow', 'studio-dictation', 'studio-split', 'listen', 'quiz', 'exam', 'exam-m1-read', 'read', 'read-r01', 'gaps', 'gaps-g11', 'me']) {
         await go(p, h);
         await p.waitForTimeout(90);
         const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);

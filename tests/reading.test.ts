@@ -11,7 +11,7 @@ const res = (id: string, ok: number, total: number, at = 1): ReadResult => ({ id
 describe('讀解內容', () => {
   it('通過全部檢查', () => expect(checkPassages(passages).issues).toEqual([]));
   it('三種題型都有，題材包含公告、優惠券、須知、寄放規定、菜單、票券', () => {
-    expect(new Set(passages.map(p => p.kind))).toEqual(new Set(['short', 'compare', 'search']));
+    for (const k of ['short', 'compare', 'search', 'mid'] as const) expect(passages.some(p => p.kind === k), k).toBe(true);
     for (const s of ['notice', 'coupon', 'guide', 'menu', 'mail', 'chat', 'table']) expect(passages.some(p => p.docs.some(d => d.style === s)), s).toBe(true);
   });
   it('正解不會總是在同一個位置', () => {

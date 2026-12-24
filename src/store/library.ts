@@ -69,4 +69,4 @@ export const totalNew = (lib: Library) => lib.cards.length + wordBook.size;
 
 /** 卡片的內容還在不在（內容包可能被移除） */
 export const hasContent = (r: Pick<CardRow, 'kind' | 'ref'>, lib: Library): boolean =>
-  r.kind === 'ctx' ? lib.card.has(r.ref) : r.kind === 'word' ? readWords.has(r.ref) || wordBook.has(r.ref) : r.kind === 'read' ? readQuestions.has(r.ref) : r.kind === 'drill' ? lib.drill.has(r.ref) : r.kind === 'line' ? lib.line.has(r.ref) : animeLines.some(a => a.id === r.ref);
+  r.kind === 'listen' || r.kind === 'quiz' ? false : r.kind === 'ctx' ? lib.card.has(r.ref) : r.kind === 'word' ? readWords.has(r.ref) || wordBook.has(r.ref) : r.kind === 'read' ? readQuestions.has(r.ref) : r.kind === 'drill' ? lib.drill.has(r.ref) : r.kind === 'line' ? lib.line.has(r.ref) : animeLines.some(a => a.id === r.ref);

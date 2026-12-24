@@ -31,7 +31,7 @@ def synth(ln: dict) -> tuple[np.ndarray, int, list[int]]:
     引擎的音長只看每個音素自己的標籤，所以逐個音素合成、量長度，加起來就等於整句的時間。
     """
     labels = pyopenjtalk.extract_fullcontext(ln["say"])
-    pcm, sr = pyopenjtalk.synthesize(labels)
+    pcm, sr = pyopenjtalk.synthesize(labels, half_tone=ln.get("tone", 0))  # 男聲：同一個聲音降五個半音
     loud = np.flatnonzero(np.abs(pcm) > 260)  # 去掉頭尾靜音，前後各留 60 ms
     pad = int(sr * 0.06)
     lead = max(0, loud[0] - pad) if len(loud) else 0
@@ -75,8 +75,8 @@ def main(src: str, full: bool) -> None:
     lock = json.loads(lock_file.read_text(encoding="utf-8")) if lock_file.exists() and not full else {}
 
     # 只合成新句子或讀音改過的句子，放進新的音包；舊音包不動，git 才不會每次都多 6 MB
-    want = {ln["text"]: ln["say"] for ln in lines}
-    source = {ln["text"]: ln for ln in lines}
+    want = {ln.get("key", ln["text"]): ln["say"] for ln in lines}
+    source = {ln.get("key", ln["text"]): ln for ln in lines}
     index = {t: old["at"][t] for t, say in want.items() if t in old["at"] and lock.get(t) == say}
     todo = [t for t in want if t not in index]
     live = {v[0] for v in index.values()}

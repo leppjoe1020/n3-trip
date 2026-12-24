@@ -207,10 +207,12 @@ export interface ReadingQuestion {
   zh: string;
   options: { text: Markup; ok: boolean; trap?: Trap; why: string }[];
 }
-/** short 短篇、compare 兩份對照、search 情報検索（先看條件再找資料） */
+/** short 短篇、compare 兩份對照、search 情報検索（先看條件再找資料）、mid 中篇文章、long 長篇文章 */
 export interface Passage {
   id: string;
-  kind: 'short' | 'compare' | 'search';
+  kind: 'short' | 'compare' | 'search' | 'mid' | 'long';
+  /** 模擬考用的文章，做完那一回才會出現在讀解清單 */
+  use?: Exclude<Use, 'p'>;
   seconds: number; // 建議作答時間
   title: Markup;
   title_zh: string;
@@ -257,6 +259,39 @@ export interface ListenItem {
   ask: Line | null;
   options: { text: Markup; ok: boolean; trap?: Trap; why: string }[];
   tip?: string;
+}
+
+/* ───────────── 考題：文字・語彙、文法 ───────────── */
+
+/** 八種題型，和日檢 N3 的大問相同 */
+export const QUIZ = {
+  yomi: { zh: '漢字讀音', jp: '漢字読み', part: 'vocab' },
+  hyoki: { zh: '漢字寫法', jp: '表記', part: 'vocab' },
+  bunmyaku: { zh: '選詞填空', jp: '文脈規定', part: 'vocab' },
+  iikae: { zh: '意思相近', jp: '言い換え類義', part: 'vocab' },
+  yoho: { zh: '用法正確', jp: '用法', part: 'vocab' },
+  bunpo: { zh: '句型填空', jp: '文の文法 1', part: 'grammar' },
+  narabe: { zh: '重組句子', jp: '文の文法 2', part: 'grammar' },
+  bunsho: { zh: '文章填空', jp: '文章の文法', part: 'grammar' },
+} as const;
+export type QuizType = keyof typeof QUIZ;
+
+export interface QuizItem {
+  id: string;
+  type: QuizType;
+  use: Use;
+  /** 題目。空格寫成（　）；yoho 是要考的那個詞；bunsho 用 passage */
+  jp: Markup;
+  zh: string;
+  options: { text: Markup; ok: boolean }[];
+  /** 解析 */
+  why: string;
+  /** narabe：四塊的正確順序，star 是 ★ 在第幾格（從 1 開始） */
+  order?: Markup[];
+  star?: number;
+  /** bunsho：整篇文章，blank 是第幾個空格 */
+  passage?: Line[];
+  blank?: number;
 }
 
 /** 批次擴充或在 App 內匯入時的檔案格式 */

@@ -3,10 +3,11 @@
 //   content/reading/*.txt       → src/data/passages.json
 //   content/words/*.txt         → src/data/words.json
 //   content/listening/*.txt     → src/data/listening.json
+//   content/exam/*.txt          → src/data/quiz.json
 // 讀音自動標；字典讀錯的字，在稿子裡直接寫 漢字[かな]。羅馬字由假名推導，不用寫。
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { align, romaji } from '../src/core/ruby.ts';
-import type { ContextCard, ListenItem, Passage, PassageLine, ReadingQuestion, WordItem } from '../src/data/types.ts';
+import type { ContextCard, ListenItem, Passage, PassageLine, QuizItem, ReadingQuestion, WordItem } from '../src/data/types.ts';
 import { loadFuri } from './furi.ts';
 
 const furi = await loadFuri();
@@ -79,9 +80,9 @@ for (const { text } of files('reading')) {
     if (!line.trim() || line.startsWith('#')) continue;
     const sign = line[0], body = line.slice(2).trim(), at = p?.id ?? '?';
     if (line.startsWith('== ')) {
-      const m = /^(\S+) (short|compare|search) (\d+) (.+)\|(.+)\|(.+)$/.exec(line.slice(3).trim());
+      const m = /^(\S+) (short|compare|search|mid|long)(?:@(m[123]))? (\d+) (.+)\|(.+)\|(.+)$/.exec(line.slice(3).trim());
       if (!m) { problems.push(`讀解標題行格式不對：${line}`); p = null; continue; }
-      p = { id: m[1], kind: m[2] as Passage['kind'], seconds: Number(m[3]), title: jp(m[4], m[1]), title_zh: m[5].trim(), place_zh: m[6].trim(), docs: [], questions: [], words: [] };
+      p = { id: m[1], kind: m[2] as Passage['kind'], ...(m[3] ? { use: m[3] as Passage['use'] } : {}), seconds: Number(m[4]), title: jp(m[5], m[1]), title_zh: m[6].trim(), place_zh: m[7].trim(), docs: [], questions: [], words: [] };
       q = null;
       passages.push(p);
       continue;
@@ -196,6 +197,52 @@ listening.forEach((x, i) => {
 });
 writeFileSync(new URL('../src/data/listening.json', import.meta.url), `${JSON.stringify(listening, null, 1)}\n`);
 console.log(`聽解 ${listening.length} 題`);
+
+/* ── 考題 ──
+   == a01 yomi m1
+   J 題目|中文          要考的字用 {…}，空格寫（　）；yoho 寫那個詞
+   + 正解　- 其他選項
+   O a / b / c / d      narabe：正確順序；S 3：★ 在第幾格
+   P 文章（1）|中文     bunsho：一行一段；接著每個空格一組 Q、選項、K
+   K 解析 */
+const quiz: QuizItem[] = [];
+for (const { text } of files('exam')) {
+  let x: QuizItem | null = null, group: { id: string; type: QuizItem['type']; use: QuizItem['use']; passage: { jp: string; zh: string }[] } | null = null;
+  const blank = (): QuizItem => ({ id: group!.id, type: group!.type, use: group!.use, jp: '', zh: '', options: [], why: '' });
+  for (const line of text.split('\n')) {
+    if (!line.trim() || line.startsWith('#')) continue;
+    const sign = line[0], body = line.slice(2).trim(), at = x?.id ?? group?.id ?? '?';
+    if (line.startsWith('== ')) {
+      const m = /^(\S+) (yomi|hyoki|bunmyaku|iikae|yoho|bunpo|narabe|bunsho) (p|m[123])$/.exec(line.slice(3).trim());
+      if (!m) { problems.push(`考題標題行格式不對：${line}`); x = null; group = null; continue; }
+      group = { id: m[1], type: m[2] as QuizItem['type'], use: m[3] as QuizItem['use'], passage: [] };
+      x = null;
+      if (group.type !== 'bunsho') { x = blank(); quiz.push(x); }
+      continue;
+    }
+    if (!group) { problems.push(`不知道屬於哪一題：${line}`); continue; }
+    const raw = group.type === 'yomi' || group.type === 'hyoki'; // 選項就是在考讀音或寫法，不能標讀音
+    if (sign === 'P') { const [a, zh] = pair(body, at); group.passage.push({ jp: jp(a, at), zh }); continue; }
+    if (sign === 'Q' && group.type === 'bunsho') { x = { ...blank(), id: `${group.id}-${body}`, passage: group.passage, blank: Number(body) }; quiz.push(x); continue; }
+    if (!x) { problems.push(`${at}  看不懂這一行：${line}`); continue; }
+    if (sign === 'J') { const [a, zh] = pair(body, at); x.jp = jp(a, at); x.zh = zh; }
+    else if (sign === '+' || sign === '-') x.options.push({ text: raw ? body : jp(body, at), ok: sign === '+' });
+    else if (sign === 'O') x.order = body.split('/').map(t => jp(t, at));
+    else if (sign === 'S') { x.star = Number(body); x.options = x.order!.map((t, i) => ({ text: t, ok: i === x!.star! - 1 })); }
+    else if (sign === 'K') x.why = body;
+    else problems.push(`${at}  看不懂這一行：${line}`);
+  }
+}
+quiz.forEach((x, i) => {
+  const right = x.options.findIndex(o => o.ok);
+  if (right < 0) return;
+  const [o] = x.options.splice(right, 1);
+  // 重組題的另外三塊也要打散，不然會照順序排
+  if (x.type === 'narabe') x.options.reverse();
+  x.options.splice(SPOT[(i * 7 + 2) % SPOT.length], 0, o);
+});
+writeFileSync(new URL('../src/data/quiz.json', import.meta.url), `${JSON.stringify(quiz, null, 1)}\n`);
+console.log(`考題 ${quiz.length} 題`);
 
 /** 一個字在不同句子讀法不同，或本來就容易讀錯，列出來看一眼 */
 const RISKY = /^(何|方|人|間|家|私|後|前|中|外|上|下|表|角|米|他|側|日|生|空|開|入|辛|止|降|今日|明日|昨日|一日|十分|人気|大人|一人|二人|二|一|三|皆|汚|怒|抱|注|被|臭|温|冷|覚|触|退|避|描|弾|頭|体|足|金|内|市場|色|音|声|品|物|者|手|目|口|店|席|駅|客|本|冊|分|時|月|年|円|番|号|階|度|回|枚|名|様|側)$/;

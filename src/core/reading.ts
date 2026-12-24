@@ -12,6 +12,9 @@ export interface ReadResult {
   traps: Partial<Record<Trap, number>>;
 }
 
+/** 平常看得到的文章。模擬考用的，做完那一回才放進來 */
+export const visible = (all: Passage[], open: ReadonlySet<string>) => all.filter(p => !p.use || open.has(p.use));
+
 /** 沒讀過的先，短篇兩篇配一篇長的；都讀過就挑答對率最低、最久沒碰的 */
 export function nextPassage(all: Passage[], done: Map<string, ReadResult>): Passage {
   const fresh = all.filter(p => !done.has(p.id));

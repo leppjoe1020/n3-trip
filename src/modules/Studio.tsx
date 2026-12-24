@@ -28,8 +28,9 @@ export function Studio({ arg }: { arg: string }) {
       <PageHead title={tab.zh} line="studio" sub={tab.sub} />
       <nav aria-label="聽說訓練" className="mb-5">
         <ul className="flex gap-1 border-b-2 border-ink">
+          <li><a href="#listen" className="flex min-h-11 items-center rounded-t-sign px-4 font-bold text-sub no-underline hover:text-ink">聽解</a></li>
           {TABS.map(t => (
-            <li key={t.id}><a href={`#studio-${t.id}`} aria-current={t === tab ? 'page' : undefined} className={`flex min-h-11 items-center rounded-t-sign px-5 font-bold no-underline ${t === tab ? 'bg-ink text-panel' : 'text-sub hover:text-ink'}`}>{t.zh}</a></li>
+            <li key={t.id}><a href={`#studio-${t.id}`} aria-current={t === tab ? 'page' : undefined} className={`flex min-h-11 items-center rounded-t-sign px-4 font-bold no-underline ${t === tab ? 'bg-ink text-panel' : 'text-sub hover:text-ink'}`}>{t.zh}</a></li>
           ))}
         </ul>
       </nav>
