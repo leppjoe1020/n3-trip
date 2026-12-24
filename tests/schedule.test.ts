@@ -123,7 +123,12 @@ describe('今天的路線', () => {
     expect(p.next?.station).toBe('warmup');
     expect(plan({ trip: 1, cards: 1, warmup: 1, shadow: 1 }, 3)).toMatchObject({ set: 2, setsDone: 1 });
   });
-  it('全部做完', () => expect(plan({ warmup: 1, cards: 3, shadow: 2, trip: 2, dictation: 1, anime: 1 }, 3)).toMatchObject({ next: null, set: 3, setsDone: 3 }));
+  it('全部做完', () => expect(plan({ warmup: 1, cards: 3, shadow: 1, trip: 1, read: 2, dictation: 1, anime: 1 }, 3)).toMatchObject({ next: null, set: 3, setsDone: 3 }));
+  it('預設每天 3 份時，每一種練習至少碰到一次，讀解兩篇', () => {
+    const all = SETS.slice(0, 3).flat();
+    expect(new Set(all)).toEqual(new Set(Object.keys(STOPS)));
+    expect(all.filter(s => s === 'read')).toHaveLength(2);
+  });
   it('離考試天數', () => expect(daysUntil('2027-07-04', Date.UTC(2026, 11, 24) / 86_400_000)).toBe(192));
   it('設定被改成奇怪的值時收斂到合法範圍', () => {
     expect(cleanSettings({ setsPerDay: 9, rate: -1, examDate: 'x', voiceURI: 3 })).toMatchObject({ setsPerDay: 3, rate: 1, examDate: '2027-07-04', voiceURI: null });

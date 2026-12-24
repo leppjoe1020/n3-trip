@@ -3,7 +3,8 @@
 import { recordTag } from '../core/weakness.ts';
 import { guarded } from './health.ts';
 import { SRS, newState, review, tuneModifier, type Grade } from '../core/srs.ts';
-import type { CardBatch, GrammarTag } from '../data/types.ts';
+import type { ReadResult } from '../core/reading.ts';
+import type { CardBatch, GrammarTag, Trap } from '../data/types.ts';
 import { dayIndex, db, type CardKind, type CardRow, type DayRow, type MissionRow, type ModuleId, type Station } from './db.ts';
 
 export interface Settings {
@@ -133,6 +134,15 @@ export const saveMission = (id: string, stars: MissionRow['stars']) =>
     if (!old || stars > old.stars) await db.missions.put({ id, stars, at: Date.now() });
   }));
 
+/** 讀完一篇。陷阱次數一直累計，才看得出自己常中哪一種 */
+export const saveRead = (r: Omit<ReadResult, 'at' | 'times' | 'traps'> & { traps: Trap[] }) =>
+  guarded(db.transaction('rw', db.reads, async () => {
+    const old = await db.reads.get(r.id);
+    const traps = { ...old?.traps };
+    for (const t of r.traps) traps[t] = (traps[t] ?? 0) + 1;
+    await db.reads.put({ ...r, traps, at: Date.now(), times: (old?.times ?? 0) + 1 });
+  }));
+
 /** 「卡住」的卡：重新開始，或先收起來 */
 export const reviveCard = (id: string, day = dayIndex()) =>
   db.transaction('rw', db.cards, async () => {
@@ -154,14 +164,14 @@ export const weeklyTune = (day = dayIndex()) =>
 
 /* ───────────── 備份 ───────────── */
 
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = 3;
 export interface Backup {
   app: 'n3-trip';
   version: number;
   exportedAt: string;
-  data: Record<'cards' | 'logs' | 'tags' | 'days' | 'missions' | 'kv' | 'packs', unknown[]>;
+  data: Record<'cards' | 'logs' | 'tags' | 'days' | 'missions' | 'kv' | 'packs' | 'reads', unknown[]>;
 }
-const TABLES = ['cards', 'logs', 'tags', 'days', 'missions', 'kv', 'packs'] as const;
+const TABLES = ['cards', 'logs', 'tags', 'days', 'missions', 'kv', 'packs', 'reads'] as const;
 
 export async function exportBackup(): Promise<Backup> {
   return db.transaction('r', TABLES.map(t => db[t]), async () => {

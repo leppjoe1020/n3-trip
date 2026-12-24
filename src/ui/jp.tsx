@@ -17,7 +17,7 @@ export function ChunkText({ c, show }: { c: Chunk; show: boolean }) {
  * 日文句。跟著頂部的三段切換：假名標註／羅馬拼音／純漢字盲測。
  * peek：盲測時可以點詞塊偷看讀音（放在按鈕裡的句子不能用）
  */
-export function JP({ src, mode, peek = false, className = '', onPeek }: { src: Markup; mode?: DisplayMode; peek?: boolean; className?: string; onPeek?: () => void }) {
+export function JP({ src, mode, peek = false, className = '', onPeek }: { src: Markup; mode?: DisplayMode; peek?: boolean; className?: string; onPeek?: (c: Chunk) => void }) {
   const prefs = usePrefs();
   const m = mode ?? prefs.mode;
   const [open, setOpen] = useState<number | null>(null);
@@ -28,7 +28,7 @@ export function JP({ src, mode, peek = false, className = '', onPeek }: { src: M
           return (
             <button key={i} type="button" aria-label={open === i ? `${c.text}，${c.kana}` : `${c.text}，點一下看讀音`}
               className="chunk text-left decoration-sub decoration-dotted decoration-2 underline-offset-[0.35em] hover:underline"
-              onClick={() => { setOpen(open === i ? null : i); if (open !== i) onPeek?.(); }}>
+              onClick={() => { setOpen(open === i ? null : i); if (open !== i) onPeek?.(c); }}>
               <ChunkText c={c} show={open === i} />
             </button>
           );

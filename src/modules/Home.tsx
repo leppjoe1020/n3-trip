@@ -2,11 +2,12 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { STOPS, TERMINAL, daysUntil } from '../core/route.ts';
 import { lamp, mastery } from '../core/weakness.ts';
-import { missions } from '../data/content.ts';
+import { missions, passages } from '../data/content.ts';
 import { TAGS } from '../data/types.ts';
 import { db } from '../store/db.ts';
 import { FLOOR_SECONDS } from '../core/queue.ts';
-import { useDay, useMissions, usePlan, useSettings, useTags, useToday } from '../store/hooks.ts';
+import { nextPassage } from '../core/reading.ts';
+import { useDay, useMissions, usePlan, useReads, useSettings, useTags, useToday } from '../store/hooks.ts';
 import { useLibrary } from '../store/library.ts';
 import { StationSign, lineVar, type LineColor } from '../ui/bits.tsx';
 import { InstallHint } from '../ui/InstallHint.tsx';
@@ -36,7 +37,7 @@ export function Home() {
     setTimeout(() => go(stop.hash), 480);
   };
   useKeys(k => {
-    const to = { '1': 'warmup', '2': 'anime', '3': 'trip' }[k];
+    const to = { '1': 'warmup', '2': 'anime', '3': 'trip', '4': 'read' }[k];
     if (!to) return false;
     go(to);
   });
@@ -90,20 +91,22 @@ export function Home() {
   );
 }
 
-/** 三個入口：月台號碼牌 */
+/** 四個入口：月台號碼牌 */
 function Platforms() {
   const tags = useTags();
   const done = useMissions();
+  const reads = useReads();
   const weak = [...tags].filter(t => ['red', 'amber'].includes(lamp(t))).sort((a, b) => mastery(a) - mastery(b))[0];
   const nextMission = missions.find(m => !done.has(m.id)) ?? [...missions].sort((a, b) => done.get(a.id)!.stars - done.get(b.id)!.stars)[0];
   const rows: { n: number; line: LineColor; hash: string; title: string; body: string; live: string }[] = [
     { n: 1, line: 'gap', hash: 'warmup', title: '先補洞，再衝 N3', body: '10 題自適應暖身。答錯會往下找原因，並自動變成明天的補救卡。', live: weak ? `目前最該補：${TAGS[weak.tag].zh}` : '還沒有紀錄，先做一輪' },
     { n: 2, line: 'anime', hash: 'anime', title: '動漫→旅遊翻譯機', body: '把台詞換成課本形，再換成對店員說得出口的日文。', live: 'おい、トイレどこだ？' },
     { n: 3, line: 'trip', hash: 'trip', title: '獨旅現場模擬', body: '12 站對話。選答、打字、用說的都可以，逐字批改。', live: `${done.size ? `蓋了 ${done.size}／12 個章，` : ''}下一站：${nextMission.title_zh}` },
+    { n: 4, line: 'read', hash: 'read', title: '讀解', body: '公告、菜單、車票。答完才畫出關鍵句，每個錯的選項都說明是哪種陷阱。', live: reads ? `${reads.size ? `讀過 ${reads.size}／${passages.length} 篇，` : ''}下一篇：${nextPassage(passages, reads).title_zh}` : '' },
   ];
   return (
-    <section aria-label="三個入口" className="safe-x mx-auto max-w-[1080px] py-8">
-      <ul className="grid overflow-hidden rounded-sign border-2 border-ink bg-panel md:grid-cols-3">
+    <section aria-label="四個入口" className="safe-x mx-auto max-w-[1080px] py-8">
+      <ul className="grid overflow-hidden rounded-sign border-2 border-ink bg-panel md:grid-cols-4">
         {rows.map(r => (
           <li key={r.n} style={lineVar(r.line)} className="border-ink max-md:border-b-2 max-md:last:border-b-0 md:border-r-2 md:last:border-r-0">
             <a href={`#${r.hash}`} className="group grid h-full grid-cols-[auto_1fr] gap-x-4 p-4 no-underline hover:bg-[color-mix(in_srgb,var(--line)_9%,var(--panel))] sm:p-5 md:grid-cols-1 md:gap-y-3">
@@ -120,7 +123,7 @@ function Platforms() {
           </li>
         ))}
       </ul>
-      <p className="mt-2 hidden text-sm text-sub md:block">鍵盤按 1、2、3 也能進站。</p>
+      <p className="mt-2 hidden text-sm text-sub md:block">鍵盤按 1 到 4 也能進站。</p>
     </section>
   );
 }

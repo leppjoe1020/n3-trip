@@ -1,5 +1,6 @@
 // 內容檢查。命令列（npm run validate）、單元測試、App 內匯入都用同一份規則。
-import { ROLES, TAGS, type CardBatch, type ContextCard, type SeedData, type Markup } from '../data/types.ts';
+import { ROLES, TAGS, TRAPS, type CardBatch, type ContextCard, type Passage, type SeedData, type Markup } from '../data/types.ts';
+import { evidence, lineOfWord, linesOf } from './reading.ts';
 import { align, missingReading, parse, plain, romaji, toHira } from './ruby.ts';
 import { diff } from './text.ts';
 import { TAG_TRACE, showsTag } from './trace.ts';
@@ -70,7 +71,7 @@ export function checkCard(x: unknown, r: Report, at = '?') {
   if (r.errors.some(e => e.where === id && e.msg.startsWith('缺欄位'))) return;
 
   if (!/^[a-z0-9-]+$/i.test(c.id)) r.error(id, 'id 只能用英數字和 -');
-  if (!['verb', 'keigo', 'kanji'].includes(c.group)) r.error(id, `group 不能是 ${c.group}`);
+  if (!['verb', 'keigo', 'kanji', 'adverb'].includes(c.group)) r.error(id, `group 不能是 ${c.group}`);
   if (!['N5', 'N4', 'N3'].includes(c.jlpt_level)) r.error(id, `jlpt_level 不能是 ${c.jlpt_level}`);
   if (!(c.grammar_tag in TAGS)) r.error(id, `沒有 ${c.grammar_tag} 這個 grammar_tag`);
   if (!/^[ぁ-ゖァ-ヶー〜]+$/.test(c.kana)) r.error(id, `kana 只能寫假名：${c.kana}`);
@@ -120,6 +121,59 @@ export function checkBatch(x: unknown, existing: ContextCard[] = []): Report {
     ids.add(c.id);
     heads.set(k, c.id);
   });
+  return r;
+}
+
+/** 讀解：剛好一個正解、每個錯誤選項都有手法和解析、關鍵句真的標在文章裡、生字真的出現在文章裡 */
+export function checkPassages(ps: Passage[]): Report {
+  const r = new Report();
+  const ids = new Set<string>();
+  const spots = [0, 0, 0, 0];
+  for (const p of ps) {
+    if (ids.has(p.id)) r.error(p.id, 'id 重複');
+    ids.add(p.id);
+    checkMarkup(p.title, `${p.id}.title`, r);
+    checkZh(p.title_zh, `${p.id}.title_zh`, r);
+    checkZh(p.place_zh, `${p.id}.place_zh`, r);
+    if (p.docs.length !== (p.kind === 'compare' ? 2 : 1)) r.error(p.id, `${p.kind} 的文件數不對：${p.docs.length}`);
+    for (const d of p.docs) { checkMarkup(d.from, `${p.id}.from`, r); checkZh(d.from_zh, `${p.id}.from_zh`, r); }
+    for (const l of linesOf(p)) {
+      l.jp.forEach(x => checkMarkup(x, `${p.id}.${l.id}`, r));
+      checkZh(l.zh, `${p.id}.${l.id}.zh`, r);
+      if (l.keys?.some(k => !p.questions[k - 1])) r.error(`${p.id}.${l.id}`, `標了不存在的題號 ${l.keys.join()}`);
+      if (l.keys && !l.jp.some(x => parse(x).some(c => c.key))) r.error(`${p.id}.${l.id}`, '是關鍵句，卻沒有用 {…} 標出要畫線的地方');
+    }
+    const cols = new Set(linesOf(p).filter(l => l.kind === 't').map(l => l.jp.length));
+    if (cols.size > 1) r.error(p.id, '表格每一列的欄數不同');
+    const size = linesOf(p).flatMap(l => l.jp).map(plain).join('').length;
+    const [lo, hi] = p.kind === 'short' ? [80, 280] : [170, 480];
+    if (size < lo || size > hi) r.warn(p.id, `文章 ${size} 字，建議 ${lo}–${hi}`);
+    if (p.questions.length !== (p.kind === 'short' ? 2 : 3)) r.error(p.id, `題數不對：${p.questions.length}`);
+    p.questions.forEach((q, i) => {
+      checkMarkup(q.ask, q.id, r);
+      checkZh(q.zh, `${q.id}.zh`, r);
+      checkZh(q.skill, `${q.id}.skill`, r);
+      if (!evidence(p, i + 1).length) r.error(q.id, '文章裡沒有標這題的關鍵句');
+      if (q.options.length !== 4) r.error(q.id, '要有四個選項');
+      if (q.options.filter(o => o.ok).length !== 1) r.error(q.id, '正解要剛好一個');
+      else spots[q.options.findIndex(o => o.ok)]++;
+      if (new Set(q.options.map(o => plain(o.text))).size !== q.options.length) r.error(q.id, '選項重複');
+      for (const o of q.options) {
+        checkMarkup(o.text, q.id, r);
+        checkZh(o.why, `${q.id} ${plain(o.text)}`, r);
+        if (o.ok === !!o.trap) r.error(q.id, `${plain(o.text)}：正解不寫手法，錯的一定要寫`);
+        if (o.trap && !(o.trap in TRAPS)) r.error(q.id, `沒有 ${o.trap} 這種手法`);
+      }
+    });
+    if (p.words.length < 5) r.error(p.id, '生字至少 5 個');
+    for (const w of p.words) {
+      if (align(w.kanji, w.kana) === null) r.error(p.id, `生字的漢字和假名對不上：${w.kanji}／${w.kana}`);
+      checkZh(w.zh, `${p.id} ${w.kanji}`, r);
+      if (!lineOfWord(p, w.kanji)) r.error(p.id, `文章裡找不到生字 ${w.kanji}`);
+    }
+  }
+  const n = spots.reduce((a, b) => a + b, 0);
+  if (n >= 16 && Math.min(...spots) < n * 0.15) r.error('讀解', `正解的位置太集中：${spots.join('、')}`);
   return r;
 }
 

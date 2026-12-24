@@ -67,7 +67,7 @@ export interface Example {
 /** N3 核心語境卡。欄位名照需求用 snake_case，方便和 LLM 產出的 JSON 直接對接 */
 export interface ContextCard {
   id: string;
-  group: 'verb' | 'keigo' | 'kanji';
+  group: 'verb' | 'keigo' | 'kanji' | 'adverb'; // adverb：副詞與接續詞
   kanji: string;
   kana: string;
   romaji: string;
@@ -159,6 +159,54 @@ export interface SeedData {
   blindSpots: BlindSpot[];
   missions: Mission[];
   animeLines: AnimeLine[];
+}
+
+/* ───────────── 讀解 ───────────── */
+
+/** 錯誤選項用的是哪一種手法 */
+export const TRAPS = {
+  swap: '張冠李戴',
+  number: '數字陷阱',
+  time: '時間對調',
+  over: '說得太滿',
+  none: '文中沒提',
+  reverse: '意思相反',
+  part: '只對一半',
+  cond: '漏看條件',
+} as const;
+export type Trap = keyof typeof TRAPS;
+
+export interface PassageLine {
+  id: string; // 第一份文件是 a1、a2…，第二份是 b1…
+  kind: 'h' | 'p' | 'l' | 'n' | 's' | 't'; // 標題、段落、條列、※、署名、表格列
+  jp: Markup[]; // 表格列有好幾欄，其他只有一個。{…} 是關鍵詞，作答後才畫螢光筆
+  zh: string;
+  keys?: number[]; // 是第幾題的關鍵句
+}
+export interface PassageDoc {
+  style: 'notice' | 'coupon' | 'menu' | 'mail' | 'chat' | 'guide' | 'table';
+  from: Markup;
+  from_zh: string;
+  lines: PassageLine[];
+}
+export interface ReadingQuestion {
+  id: string;
+  skill: string;
+  ask: Markup;
+  zh: string;
+  options: { text: Markup; ok: boolean; trap?: Trap; why: string }[];
+}
+/** short 短篇、compare 兩份對照、search 情報検索（先看條件再找資料） */
+export interface Passage {
+  id: string;
+  kind: 'short' | 'compare' | 'search';
+  seconds: number; // 建議作答時間
+  title: Markup;
+  title_zh: string;
+  place_zh: string;
+  docs: PassageDoc[];
+  questions: ReadingQuestion[];
+  words: { kanji: string; kana: string; zh: string }[];
 }
 
 /** 批次擴充或在 App 內匯入時的檔案格式 */

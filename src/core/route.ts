@@ -3,9 +3,9 @@ import type { Station } from '../store/db.ts';
 
 export const SETS: Station[][] = [
   ['warmup', 'cards', 'shadow', 'trip'],
-  ['cards', 'dictation', 'anime'],
+  ['cards', 'read', 'dictation'],
+  ['cards', 'read', 'anime'],
   ['cards', 'shadow', 'trip'],
-  ['cards', 'dictation', 'anime'],
 ];
 
 export interface StopInfo {
@@ -17,7 +17,7 @@ export interface StopInfo {
   /** 站名牌上看得到的一行說明 */
   what: string;
   hash: string;
-  line: 'gap' | 'card' | 'studio' | 'trip' | 'anime';
+  line: 'gap' | 'card' | 'studio' | 'trip' | 'anime' | 'read';
 }
 export const STOPS: Record<Station, StopInfo> = {
   warmup: { zh: '暖身', kanji: '準備運動', kana: 'じゅんびうんどう', romaji: 'junbi undō', what: '10 題，約 3 分鐘', hash: 'warmup', line: 'gap' },
@@ -25,6 +25,7 @@ export const STOPS: Record<Station, StopInfo> = {
   shadow: { zh: '跟讀', kanji: '音読', kana: 'おんどく', romaji: 'ondoku', what: '跟著唸 3 句，約 3 分鐘', hash: 'studio-shadow', line: 'studio' },
   trip: { zh: '獨旅現場', kanji: '一人旅', kana: 'ひとりたび', romaji: 'hitoritabi', what: '闖一關，約 3 分鐘', hash: 'trip', line: 'trip' },
   dictation: { zh: '聽寫', kanji: '書き取り', kana: 'かきとり', romaji: 'kakitori', what: '聽 5 句填空，約 5 分鐘', hash: 'studio-dictation', line: 'studio' },
+  read: { zh: '讀解', kanji: '掲示板', kana: 'けいじばん', romaji: 'keijiban', what: '讀一篇公告或菜單，約 4 分鐘', hash: 'read-next', line: 'read' },
   anime: { zh: '翻譯機', kanji: '言い換え', kana: 'いいかえ', romaji: 'iikae', what: '換 3 句台詞，約 3 分鐘', hash: 'anime', line: 'anime' },
 };
 export const TERMINAL: StopInfo = { zh: '今天到站', kanji: '終点', kana: 'しゅうてん', romaji: 'shūten', what: '今天的份都做完了', hash: 'trip', line: 'card' };

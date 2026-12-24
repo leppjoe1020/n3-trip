@@ -1,6 +1,7 @@
 // 種子資料＋擴充批次。App 與檢查腳本都從這裡拿內容。
 import { animeLines, blindSpots, contextCards, missions } from './seedData.ts';
-import type { CardBatch, ContextCard, Line, Markup } from './types.ts';
+import passagesJson from './passages.json' with { type: 'json' };
+import type { CardBatch, ContextCard, Line, Markup, Passage } from './types.ts';
 
 // Vite 會把 batches/*.json 打包進來。用 Node 直接執行腳本時沒有 import.meta.env，由腳本自己讀檔。
 // 不能用 typeof import.meta.glob 判斷：它只在建置時被改寫，正式版執行時並不存在，批次會整批消失
@@ -9,6 +10,7 @@ export const batchCards: ContextCard[] = Object.values(globbed).flatMap(m => m.d
 
 export const builtinCards: ContextCard[] = [...contextCards, ...batchCards];
 export { animeLines, blindSpots, missions };
+export const passages = passagesJson as Passage[];
 
 export const cardLines = (c: ContextCard): { from: 'textbook' | 'anime' | 'travel'; jp: Markup; zh: string }[] => [
   { from: 'textbook', ...c.textbook_example },
@@ -39,3 +41,11 @@ export function allLines(extra: ContextCard[] = []): (Line & { id: string })[] {
   for (const a of animeLines) for (const k of ['anime', 'textbook', 'travel'] as const) out.push({ id: `${a.id}.${k}`, jp: a[k].jp, zh: a.zh });
   return out;
 }
+
+/** 讀解的所有日文，給讀音檢查用。文章太長，不拿去當跟讀和聽寫的題目 */
+export const passageLines = (): { id: string; jp: Markup }[] =>
+  passages.flatMap(p => [
+    { id: `${p.id}.title`, jp: p.title },
+    ...p.docs.flatMap(d => [{ id: `${p.id}.from`, jp: d.from }, ...d.lines.flatMap(l => l.jp.map(jp => ({ id: `${p.id}.${l.id}`, jp })))]),
+    ...p.questions.flatMap(q => [{ id: q.id, jp: q.ask }, ...q.options.map(o => ({ id: q.id, jp: o.text }))]),
+  ]);

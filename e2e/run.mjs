@@ -242,6 +242,36 @@ await test('關卡：選錯對方會誤會、打字評分、三段走完蓋章',
   await p.waitForSelector('text=已加 2 張');
 });
 
+await test('讀解：先答題才畫線，錯的說明是哪種陷阱，生字一鍵加入，隔天變成卡片', PHONE, async ctx => {
+  const p = await open(ctx, '#read-next');
+  await p.waitForURL(/#read-r\d+$/);
+  const lines = () => p.locator('.paper .line').evaluateAll(xs => xs.filter(x => x.style.getPropertyValue('--key')).length);
+  eq(await lines(), 0, '作答前不能露出關鍵句');
+  eq(await p.getByText('張冠李戴').count() + await p.getByText('說得太滿').count() + await p.getByText('意思相反').count(), 0, '作答前不能露出解析');
+  const quiz = JSON.parse(readFileSync('src/data/passages.json', 'utf8')).find(x => p.url().endsWith(x.id));
+  const at = (n, ok) => quiz.questions[n].options.findIndex(o => o.ok === ok);
+  await p.locator('main ol button').nth(at(0, false)).tap();
+  ok(await lines() > 0, '答完要畫出關鍵句');
+  ok(await p.getByText('你選的').count() === 1 && await p.getByText('正解').count() === 1, '標出你選的和正解');
+  await p.getByRole('button', { name: '看劃線的關鍵句' }).tap();
+  await p.getByRole('button', { name: '第 2 題', exact: true }).tap();
+  await p.locator('main ol button').nth(at(1, true)).tap();
+  await p.waitForSelector('text=2 題對 1 題');
+  const words = quiz.words.length;
+  await p.locator('input[type=checkbox]').first().tap(); // 第一個字已經會了，不加
+  await p.getByRole('button', { name: `把 ${words - 1} 個生字加入複習` }).tap();
+  await p.waitForSelector(`text=加了 ${words - 1} 個`);
+  const cards = await table(p, 'cards');
+  eq(cards.filter(c => c.kind === 'read').map(c => [c.ref, c.priority]), [[quiz.questions[0].id, 1]], '答錯的題目變成補救卡');
+  eq(cards.filter(c => c.kind !== 'read').length, words - 1, '生字卡');
+  eq((await table(p, 'reads')).map(r => [r.id, r.ok, r.total]), [[quiz.id, 1, 2]], '成績');
+  // 隔天：補救卡先出現，只看關鍵句再答一次
+  await p.clock.install({ time: Date.now() + 86_400_000 });
+  await p.goto(URL_ + '#cards');
+  await p.reload();
+  await p.waitForSelector(`text=讀解：${quiz.title_zh}`);
+});
+
 await test('兩個分頁：這邊作答，那邊立刻更新', {}, async ctx => {
   const a = await open(ctx, '#gaps-g07'), b = await open(ctx, '#me');
   await b.waitForSelector('text=弱點雷達');

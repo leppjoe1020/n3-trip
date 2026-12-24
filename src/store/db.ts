@@ -1,16 +1,17 @@
 // IndexedDB。所有進度都在這裡；LocalStorage 只放掉了也沒關係的介面偏好。
 import Dexie, { type EntityTable } from 'dexie';
 import { setHealth } from './health.ts';
+import type { ReadResult } from '../core/reading.ts';
 import type { SrsState } from '../core/srs.ts';
 import type { TagStat } from '../core/weakness.ts';
 import type { CardBatch, GrammarTag } from '../data/types.ts';
 
-export type CardKind = 'ctx' | 'drill' | 'line' | 'anime';
-export type ModuleId = 'warmup' | 'cards' | 'anime' | 'trip' | 'shadow' | 'dictation' | 'gaps';
-export type Station = 'warmup' | 'cards' | 'shadow' | 'trip' | 'dictation' | 'anime';
+export type CardKind = 'ctx' | 'drill' | 'line' | 'anime' | 'word' | 'read';
+export type ModuleId = 'warmup' | 'cards' | 'anime' | 'trip' | 'shadow' | 'dictation' | 'gaps' | 'read';
+export type Station = 'warmup' | 'cards' | 'shadow' | 'trip' | 'dictation' | 'anime' | 'read';
 
 export interface CardRow {
-  id: string; // `${kind}:${ref}`，例如 ctx:c01、drill:g03-2、line:m04.0、anime:a03
+  id: string; // `${kind}:${ref}`，例如 ctx:c01、drill:g03-2、line:m04.0、anime:a03、word:受付、read:r01-2
   kind: CardKind;
   ref: string;
   state: SrsState;
@@ -63,6 +64,7 @@ export class AppDb extends Dexie {
   missions!: EntityTable<MissionRow, 'id'>;
   kv!: EntityTable<KvRow, 'key'>;
   packs!: EntityTable<PackRow, 'id'>;
+  reads!: EntityTable<ReadResult, 'id'>;
 
   constructor(deps?: { indexedDB: IDBFactory; IDBKeyRange: typeof IDBKeyRange }, name = 'n3trip') {
     super(name, deps);
@@ -93,6 +95,8 @@ export class AppDb extends Dexie {
           d.ng ??= 0;
         });
       });
+    // 版本 3：讀解成績
+    this.version(3).stores({ reads: 'id' });
   }
 }
 

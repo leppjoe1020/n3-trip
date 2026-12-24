@@ -4,8 +4,8 @@
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { chunkMoras } from '../src/core/prosody.ts';
-import { PUNCT, parse, toHira } from '../src/core/ruby.ts';
-import { allLines } from '../src/data/content.ts';
+import { PUNCT, parse, toHira, type Chunk } from '../src/core/ruby.ts';
+import { allLines, passageLines } from '../src/data/content.ts';
 import { readBatches } from './lib.ts';
 
 interface Token { surface_form: string; pos: string; reading?: string; pronunciation?: string }
@@ -29,6 +29,15 @@ const norm = (s: string) => {
   return out;
 };
 
+/** 字典不會唸數字。含數字的詞當成萬用字元，只比其他部分 */
+const sameButDigits = (chunks: Chunk[], dict: string) => {
+  if (!chunks.some(c => c.toks.some(t => t.r && /[0-9A-Za-z]/.test(t.t)))) return false;
+  const body = chunks.map(c => c.toks.map(t => (t.r && /[0-9A-Za-z]/.test(t.t) ? '\u0000' : (t.r ?? t.t))).join('')).join('').split('\u0000');
+  // 助詞 は、へ 的唸法由 chunkMoras 處理，這裡兩種都放行
+  const lit = (s: string) => norm(s).replace(/[はわ]/g, '[はわ]').replace(/[へえ]/g, '[へえ]');
+  return new RegExp(`^${body.map(lit).join('.*')}$`, 'u').test(dict);
+};
+
 const OK_FILE = new URL('./readings.ok.json', import.meta.url);
 const ok: Record<string, string> = existsSync(OK_FILE) ? JSON.parse(readFileSync(OK_FILE, 'utf8')) : {};
 const accept = process.argv.includes('--accept');
@@ -38,14 +47,14 @@ kuromoji.builder({ dicPath: new URL('../node_modules/kuromoji/dict', import.meta
   const seen = new Set<string>();
   const bad: { id: string; text: string; ours: string; dict: string }[] = [];
   const fresh: Record<string, string> = {};
-  for (const l of allLines(readBatches().flatMap(b => b.data.cards))) {
+  for (const l of [...allLines(readBatches().flatMap(b => b.data.cards)), ...passageLines()]) {
     const chunks = parse(l.jp);
     const text = chunks.map(c => c.text).join('');
     if (seen.has(text)) continue;
     seen.add(text);
     const ours = chunks.map(c => chunkMoras(c).join('')).join('');
     const dict = tok.tokenize(text).map(t => (t.pos === '記号' ? '' : (t.pronunciation ?? t.reading ?? t.surface_form))).join('');
-    if (norm(ours) === norm(dict)) continue;
+    if (norm(ours) === norm(dict) || sameButDigits(chunks, norm(dict))) continue;
     if (ok[text] === ours) { fresh[text] = ours; continue; } // 確認過，而且讀音沒被改過
     if (accept) fresh[text] = ours;
     else bad.push({ id: l.id, text, ours, dict: toHira(dict) });

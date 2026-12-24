@@ -4,8 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { newState } from '../src/core/srs.ts';
 import { AppDb, dayIndex, useDb, yieldToNewer } from '../src/store/db.ts';
 import {
-  BACKUP_VERSION, enroll, exportBackup, finishStation, getSettings, parseBackup, restoreBackup, reviveCard, saveMission, saveSettings, submit, weeklyTune,
-} from '../src/store/actions.ts';
+  BACKUP_VERSION, enroll, exportBackup, finishStation, getSettings, parseBackup, restoreBackup, reviveCard, saveMission, saveSettings, submit, weeklyTune, saveRead } from '../src/store/actions.ts';
 
 let idb: IDBFactory;
 let db: AppDb;
@@ -106,7 +105,7 @@ describe('版本遷移', () => {
     await old.table('kv').add({ key: 'settings', value: { examDate: '2027-12-05', setsPerDay: 2 } });
     old.close();
   };
-  it('第 1 版 → 第 2 版：進度還在，新欄位補齊', async () => {
+  it('第 1 版 → 現在：進度還在，新欄位補齊', async () => {
     await seedV1();
     await db.open();
     expect(await db.cards.get('ctx:c01')).toEqual({ id: 'ctx:c01', kind: 'ctx', ref: 'c01', status: 'active', priority: 0, addedAt: 0, state: { ease: 2.5, interval: 6, due: D + 2, last: D - 4, reps: 2, lapses: 0 } });
@@ -115,13 +114,24 @@ describe('版本遷移', () => {
     expect(await db.packs.count()).toBe(0);
     expect(await submit({ ...base, kind: 'ctx', ref: 'c01', grade: 2, keep: true, at: noon(D + 2) })).toMatchObject({ state: { reps: 3 } });
   });
+  it('第 2 版 → 第 3 版：多了讀解成績，其他不動', async () => {
+    const old = new Dexie('n3trip', { indexedDB: idb, IDBKeyRange });
+    old.version(2).stores({ cards: 'id, kind, status, state.due', logs: '++id, day, card', tags: 'tag', days: 'day', missions: 'id', kv: 'key', packs: 'id' });
+    await old.table('missions').add({ id: 'm01', stars: 3, at: 1 });
+    old.close();
+    await db.open();
+    expect((await db.missions.get('m01'))!.stars).toBe(3);
+    await saveRead({ id: 'r01', ok: 1, total: 2, secs: 80, traps: ['time'] });
+    await saveRead({ id: 'r01', ok: 2, total: 2, secs: 50, traps: [] });
+    expect(await db.reads.get('r01')).toMatchObject({ ok: 2, secs: 50, times: 2, traps: { time: 1 } });
+  });
   it('舊分頁會讓路，新分頁才升級得了', async () => {
     yieldToNewer(db);
     await db.open();
     const newer = new Dexie('n3trip', { indexedDB: idb, IDBKeyRange });
-    newer.version(3).stores({ cards: 'id' });
+    newer.version(9).stores({ cards: 'id' });
     await Promise.race([newer.open(), new Promise((_, no) => setTimeout(() => no(new Error('新分頁被卡住')), 2000))]);
-    expect(newer.verno).toBe(3);
+    expect(newer.verno).toBe(9);
     expect(db.isOpen()).toBe(false);
     newer.close();
   });
@@ -131,6 +141,7 @@ describe('備份', () => {
   const fill = async () => {
     await submit({ ...base, kind: 'ctx', ref: 'c01', grade: 2, keep: true, tag: 'pair' });
     await saveMission('m01', 2);
+    await saveRead({ id: 'r02', ok: 1, total: 2, secs: 60, traps: ['over'] });
     await saveSettings({ setsPerDay: 1 });
   };
   it('匯出再還原，內容一樣', async () => {
@@ -142,6 +153,7 @@ describe('備份', () => {
     expect(await db.cards.toArray()).toEqual(before);
     expect((await getSettings()).setsPerDay).toBe(1);
     expect((await db.missions.get('m01'))!.stars).toBe(2);
+    expect((await db.reads.get('r02'))!.traps).toEqual({ over: 1 });
   });
   it('第 1 版的備份也能還原', async () => {
     const old = { app: 'n3-trip', version: 1, exportedAt: '2026-12-01', data: { cards: [{ id: 'ctx:c05', item: 'c05', state: { ...newState(D), interval: 3 } }], days: [{ day: D, seconds: 200 }] } };

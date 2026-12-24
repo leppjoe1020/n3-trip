@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { plan, type Plan } from '../core/route.ts';
 import { streak } from '../core/queue.ts';
+import type { ReadResult } from '../core/reading.ts';
 import { axisScores, type TagStat } from '../core/weakness.ts';
 import type { GrammarTag } from '../data/types.ts';
 import { DEFAULTS, getSettings, type Settings } from './actions.ts';
@@ -42,4 +43,9 @@ export function usePlan(): Plan {
 export const useTags = (): TagStat[] => useLiveQuery(() => db.tags.toArray(), [], []);
 export const useTagMap = (): Map<GrammarTag, TagStat> => new Map(useTags().map(t => [t.tag, t]));
 export const useAxes = () => axisScores(useTags());
+/** 還在讀取時是 undefined */
+export const useReads = (): Map<string, ReadResult> | undefined => {
+  const rows = useLiveQuery(() => db.reads.toArray(), []);
+  return useMemo(() => rows && new Map(rows.map(r => [r.id, r])), [rows]);
+};
 export const useMissions = (): Map<string, MissionRow> => new Map(useLiveQuery(() => db.missions.toArray(), [], [] as MissionRow[]).map(m => [m.id, m]));

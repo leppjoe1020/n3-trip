@@ -18,11 +18,12 @@ import { saveFile } from './ui/save.ts';
 const Anime = lazy(() => import('./modules/Anime.tsx').then(m => ({ default: m.Anime })));
 const Trip = lazy(() => import('./modules/Trip.tsx').then(m => ({ default: m.Trip })));
 const Studio = lazy(() => import('./modules/Studio.tsx').then(m => ({ default: m.Studio })));
+const Read = lazy(() => import('./modules/Read.tsx').then(m => ({ default: m.Read })));
 const Gaps = lazy(() => import('./modules/Gaps.tsx').then(m => ({ default: m.Gaps })));
 const Me = lazy(() => import('./modules/Me.tsx').then(m => ({ default: m.Me })));
 
 /** 停在這些頁面才計時；路線圖、清單、設定不算學習時間 */
-const studying = (page: Page, arg: string) => page === 'warmup' || page === 'cards' || page === 'anime' || page === 'studio' || ((page === 'trip' || page === 'gaps') && arg !== '');
+const studying = (page: Page, arg: string) => page === 'warmup' || page === 'cards' || page === 'anime' || page === 'studio' || ((page === 'trip' || page === 'gaps' || page === 'read') && arg !== '');
 
 export function App() {
   const { page, arg } = useRoute();
@@ -77,6 +78,7 @@ export function App() {
             {page === 'anime' && <Anime />}
             {page === 'trip' && <Trip arg={arg} />}
             {page === 'studio' && <Studio arg={arg} />}
+            {page === 'read' && <Read arg={arg} />}
             {page === 'gaps' && <Gaps arg={arg} />}
             {page === 'me' && <Me />}
           </Suspense>

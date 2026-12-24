@@ -7,7 +7,7 @@ import type { Station } from '../store/db.ts';
 import { usePlan } from '../store/hooks.ts';
 import { usePrefs, type DisplayMode } from '../store/prefs.ts';
 
-export type LineColor = 'gap' | 'anime' | 'trip' | 'card' | 'studio';
+export type LineColor = 'gap' | 'anime' | 'trip' | 'card' | 'studio' | 'read';
 export const lineVar = (c: LineColor) => ({ '--line': `var(--${c})` }) as CSSProperties;
 
 /* ── ○△✕：日本考卷的批改記號 ── */

@@ -28,7 +28,7 @@
   --anime: #b82a73;
   --trip: #087a69;
   --card: #1169a3;
-  --studio: #6248a0;
+  --studio: #6248a0; --read: #5c7300;
   --ok: #19783f;
   --no: #c23125;
   --soso: #946200;
@@ -38,20 +38,20 @@
     color-scheme: dark;
     --ground: #13212c; --panel: #1b2d3a; --ink: #e9f1f5; --sub: #a3b7c3; --rule: #30475686; --lcd: #0a1821; --key: rgb(255 198 26 / 0.34);
     --sky: #23405a; --city: #1a3044; --concrete: #2a3d4a; --beam: #58707e; --window: #ffe3a3;
-    --gap: #ff8a66; --anime: #f58abf; --trip: #4fcdb6; --card: #6bbcf0; --studio: #b9a2ee; --ok: #5fd08d; --no: #ff8a7d; --soso: #f0bd4a;
+    --gap: #ff8a66; --anime: #f58abf; --trip: #4fcdb6; --card: #6bbcf0; --studio: #b9a2ee; --read: #bdd15a; --ok: #5fd08d; --no: #ff8a7d; --soso: #f0bd4a;
   }
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
   --ground: #13212c; --panel: #1b2d3a; --ink: #e9f1f5; --sub: #a3b7c3; --rule: #30475686; --lcd: #0a1821; --key: rgb(255 198 26 / 0.34);
   --sky: #23405a; --city: #1a3044; --concrete: #2a3d4a; --beam: #58707e; --window: #ffe3a3;
-  --gap: #ff8a66; --anime: #f58abf; --trip: #4fcdb6; --card: #6bbcf0; --studio: #b9a2ee; --ok: #5fd08d; --no: #ff8a7d; --soso: #f0bd4a;
+  --gap: #ff8a66; --anime: #f58abf; --trip: #4fcdb6; --card: #6bbcf0; --studio: #b9a2ee; --read: #bdd15a; --ok: #5fd08d; --no: #ff8a7d; --soso: #f0bd4a;
 }
 
 /* 亮著的站名牌：深色模式也維持白底，所以把裡面的顏色換回白天那組 */
 .lit {
   --panel: #ffffff; --ink: #122b3a; --sub: #526671; --rule: #d3dde3; --key: rgb(255 198 26 / 0.5);
-  --gap: #d9441f; --anime: #b82a73; --trip: #087a69; --card: #1169a3; --studio: #6248a0; --ok: #19783f; --no: #c23125; --soso: #946200;
+  --gap: #d9441f; --anime: #b82a73; --trip: #087a69; --card: #1169a3; --studio: #6248a0; --read: #5c7300; --ok: #19783f; --no: #c23125; --soso: #946200;
 }
 
 @theme inline {
@@ -71,6 +71,7 @@
   --color-trip: var(--trip);
   --color-card: var(--card);
   --color-studio: var(--studio);
+  --color-read: var(--read);
   --color-ok: var(--ok);
   --color-no: var(--no);
   --color-soso: var(--soso);
@@ -132,6 +133,15 @@
   .segment > button + button { border-left: 1.5px solid currentColor; }
   .segment > button[aria-pressed='true'] { font-weight: 700; }
 }
+
+/* ── 讀解：作答後才畫螢光筆。一題一種顏色 ── */
+@property --key { syntax: '<color>'; inherits: true; initial-value: transparent; }
+.paper { --mark-1: rgb(255 214 10 / 0.62); --mark-2: rgb(255 128 178 / 0.42); --mark-3: rgb(88 206 140 / 0.45); }
+.paper .line { --key: transparent; transition: --key 0.45s ease-out; }
+.paper .line .key { background: linear-gradient(transparent 38%, var(--key) 38%, var(--key) 96%, transparent 96%); border-radius: 2px; }
+.paper .jp { line-height: 1.95; }
+/* 優惠券：兩側的撕線缺口 */
+.coupon { --bite: radial-gradient(circle at 0 50%, transparent 9px, #000 9.5px) 0 0 / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, transparent 9px, #000 9.5px) 100% 0 / 51% 100% no-repeat; -webkit-mask: var(--bite); mask: var(--bite); }
 
 /* ── 從主畫面打開時，像 App 一樣 ── */
 @media (display-mode: standalone) {

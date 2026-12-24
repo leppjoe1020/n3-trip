@@ -1,11 +1,12 @@
 // 四種卡片的正面與背面：語境卡、暖身補救卡、台詞卡（關卡、跟讀、聽寫）、動漫對照卡
 import type { ReactNode } from 'react';
 import { LEVELS } from '../core/translate.ts';
-import { align } from '../core/ruby.ts';
+import { evidence, lineOfWord } from '../core/reading.ts';
+import { align, romaji } from '../core/ruby.ts';
 import { animeLines, missions } from '../data/content.ts';
-import { TAGS, type ContextCard, type GrammarTag, type Markup } from '../data/types.ts';
+import { TAGS, TRAPS, type ContextCard, type GrammarTag, type Markup } from '../data/types.ts';
 import type { CardRow } from '../store/db.ts';
-import type { Library } from '../store/library.ts';
+import { readQuestions, readWords, type Library } from '../store/library.ts';
 import { StationSign, lineVar, type LineColor } from '../ui/bits.tsx';
 import { JP, Speak } from '../ui/jp.tsx';
 
@@ -56,7 +57,7 @@ export function contextFace(c: ContextCard): Face {
     audio: head,
     tag: c.grammar_tag,
     weight: ['kanji', 'keigo'].includes(TAGS[c.grammar_tag].axis) ? 0.7 : 0.3,
-    front: <StationSign big kanji={c.kanji} kana={c.kana} romaji={c.romaji} line={c.group === 'keigo' ? 'anime' : c.group === 'kanji' ? 'trip' : 'card'} zh={c.jlpt_level} />,
+    front: <StationSign big kanji={c.kanji} kana={c.kana} romaji={c.romaji} line={({ keigo: 'anime', kanji: 'trip', adverb: 'studio', verb: 'card' } as const)[c.group]} zh={c.jlpt_level} />,
     back: (
       <>
         <div className="flex items-start gap-2">
@@ -143,6 +144,51 @@ function animeFace(row: CardRow): Face | null {
   };
 }
 
+/** 讀解的生字：正面看字，背面看它在文章裡怎麼用 */
+function wordFace(row: CardRow): Face | null {
+  const hit = readWords.get(row.ref);
+  if (!hit) return null;
+  const { word: w, passage: p } = hit;
+  const head = align(w.kanji, w.kana) ?? w.kana;
+  const src = lineOfWord(p, w.kanji);
+  return {
+    label: w.kanji, audio: head, weight: 0,
+    front: <StationSign big kanji={w.kanji} kana={w.kana} romaji={romaji(head)} line="read" zh={`讀解：${p.title_zh}`} />,
+    back: (
+      <Answer jp={head} zh={w.zh}>
+        {src && <div><p className="text-sm font-bold text-read">文章裡這樣用</p><div className="text-lg"><JP src={src.jp.replace(/[{}]/g, '')} peek /></div><p className="text-sm text-sub">{src.zh}</p></div>}
+      </Answer>
+    ),
+  };
+}
+
+/** 讀解答錯的題目：只留關鍵句再考一次，不用重讀整篇 */
+function readFace(row: CardRow): Face | null {
+  const hit = readQuestions.get(row.ref);
+  if (!hit) return null;
+  const { passage: p, q, n } = hit;
+  const right = q.options.find(o => o.ok)!;
+  const mine = q.options.find(o => o.text === row.picked);
+  const lines = evidence(p, n);
+  return {
+    label: `讀解：${p.title_zh}`, audio: lines[0].jp.join('、').replace(/[{}]/g, ''), weight: 0,
+    front: (
+      <Prompt top={`讀解：${p.title_zh}`}>
+        <div className="grid gap-1 border-l-4 border-read pl-3 text-left text-lg">{lines.map(l => <div key={l.id}><JP src={l.jp.join('　').replace(/[{}]/g, '')} /></div>)}</div>
+        <p className="text-left text-lg font-bold"><JP src={q.ask} /></p>
+      </Prompt>
+    ),
+    back: (
+      <Answer jp={right.text} zh={right.why}>
+        {mine && <p><b className="text-no">上次你選</b>　<JP src={mine.text} />：{mine.trap && <b>{TRAPS[mine.trap]}，</b>}{mine.why}</p>}
+        <p className="text-sm text-sub">{q.zh}</p>
+        {lines.map(l => <p key={l.id} className="text-sm text-sub">關鍵句：{l.zh}</p>)}
+        <p><a href={`#read-${p.id}`} className="text-sm font-bold underline">回去讀整篇</a></p>
+      </Answer>
+    ),
+  };
+}
+
 /** 內容包被移除後，舊卡片可能找不到內容，回傳 null 讓佇列跳過 */
 export function faceOf(row: Pick<CardRow, 'kind' | 'ref' | 'picked'>, lib: Library): Face | null {
   switch (row.kind) {
@@ -153,5 +199,7 @@ export function faceOf(row: Pick<CardRow, 'kind' | 'ref' | 'picked'>, lib: Libra
     case 'drill': return drillFace(row as CardRow, lib);
     case 'line': return lineFace(row as CardRow, lib);
     case 'anime': return animeFace(row as CardRow);
+    case 'word': return wordFace(row as CardRow);
+    case 'read': return readFace(row as CardRow);
   }
 }
