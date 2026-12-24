@@ -1,5 +1,5 @@
 // 內容檢查。命令列（npm run validate）、單元測試、App 內匯入都用同一份規則。
-import { ROLES, TAGS, TRAPS, type CardBatch, type ContextCard, type Passage, type SeedData, type Markup } from '../data/types.ts';
+import { ROLES, TAGS, TRAPS, type CardBatch, type ContextCard, type Passage, type SeedData, type Markup, type WordItem } from '../data/types.ts';
 import { evidence, lineOfWord, linesOf } from './reading.ts';
 import { align, missingReading, parse, plain, romaji, toHira } from './ruby.ts';
 import { diff } from './text.ts';
@@ -62,6 +62,15 @@ const headTokens = (c: ContextCard) => {
   return m === null ? null : parse(m).flatMap(x => x.toks).filter(t => t.r !== undefined && t.t !== '来');
 };
 
+/** 句型卡：口語縮約、活用後長得不一樣，也算有出現 */
+const GRAMMAR_FORMS: Record<string, RegExp> = {
+  ために: /ため/, ばかり: /ばか|ばっか/, からといって: /からといって|からって/, ようとする: /[うよこそとのぼもろごお]うと(し|す)/, ふりをする: /ふり(を)?(し|す)/, ということだ: /とのこと|ということ|ってこと/,
+  べきだ: /べき/, わけだ: /わけ/, ものだ: /もの|もん/, ことだ: /ことだ|ことです/, きれない: /[きりしみいちえけせてべめれ]き(れ|っ)|切れ/, かけ: /かけ/, がち: /がち/, っぽい: /っぽ/, 向け: /向け/, てたまらない: /[てで](たま[らりん]|仕方|しかた|しょうが)/,
+  ずにはいられない: /ずにはいられ/, てもかまわない: /[てで]もかま[わい]/, ような気がする: /ような気が/, つつある: /つつあ/, おそれがある: /おそれがあ/, ことになっている: /ことになって/, ことがある: /こと(が|も|くらい)あ/, に違いない: /に違い(な|あ)/, に決まっている: /に決まって/, とは限らない: /とは限/, しかない: /しか(な|あ)/, ことはない: /ことはな|ことはあ/, ないことはない: /ないことはな/,
+  がたい: /がた[いく]/, としたら: /としたら/, 一方だ: /一方/, てほしい: /[てで]ほし/, たがる: /たが/, なんて: /なんて|なんか/, だって: /だって|って/, とおり: /とおり|どおり/, にくい: /にく/, かける: /かけ/, はずがない: /はず[がは]?(ない|ねえ|ありません)/,
+};
+const showsGrammar = (head: string, text: string) => GRAMMAR_FORMS[head]?.test(text) ?? head.split('〜').filter(Boolean).every(x => text.includes(x));
+
 export function checkCard(x: unknown, r: Report, at = '?') {
   const c = x as ContextCard;
   const id = isText(c?.id) ? c.id : at;
@@ -71,7 +80,7 @@ export function checkCard(x: unknown, r: Report, at = '?') {
   if (r.errors.some(e => e.where === id && e.msg.startsWith('缺欄位'))) return;
 
   if (!/^[a-z0-9-]+$/i.test(c.id)) r.error(id, 'id 只能用英數字和 -');
-  if (!['verb', 'keigo', 'kanji', 'adverb', 'adj'].includes(c.group)) r.error(id, `group 不能是 ${c.group}`);
+  if (!['verb', 'keigo', 'kanji', 'adverb', 'adj', 'grammar'].includes(c.group)) r.error(id, `group 不能是 ${c.group}`);
   if (!['N5', 'N4', 'N3'].includes(c.jlpt_level)) r.error(id, `jlpt_level 不能是 ${c.jlpt_level}`);
   if (!(c.grammar_tag in TAGS)) r.error(id, `沒有 ${c.grammar_tag} 這個 grammar_tag`);
   if (!/^[ぁ-ゖァ-ヶー〜]+$/.test(c.kana)) r.error(id, `kana 只能寫假名：${c.kana}`);
@@ -91,6 +100,12 @@ export function checkCard(x: unknown, r: Report, at = '?') {
     if (!checkMarkup(e?.jp, `${id}.${k}`, r, true)) continue;
     checkZh(e.zh, `${id}.${k}.zh`, r);
     const toks = parse(e.jp).flatMap(x2 => x2.toks);
+    if (c.group === 'grammar') {
+      // ば〜ほど 的 ば 會變成 れば、えば，只看後半
+      const text = plain(e.jp);
+      if (!showsGrammar(c.kanji === 'ば〜ほど' ? 'ほど' : c.kanji, text)) r.error(`${id}.${k}`, `例句裡沒有 ${c.kanji}`);
+      continue;
+    }
     if (kanaHead !== null) {
       if (!toHira(plain(e.jp)).includes(kanaHead)) r.error(`${id}.${k}`, `例句裡沒有 ${c.kanji}`);
       continue;
@@ -174,6 +189,32 @@ export function checkPassages(ps: Passage[]): Report {
   }
   const n = spots.reduce((a, b) => a + b, 0);
   if (n >= 16 && Math.min(...spots) < n * 0.15) r.error('讀解', `正解的位置太集中：${spots.join('、')}`);
+  return r;
+}
+
+/** 單字表：讀音對得上、例句真的用到這個字、不和語境卡或讀解生字重複 */
+export function checkWords(ws: WordItem[], taken: Map<string, string>): Report {
+  const r = new Report();
+  const seen = new Map(taken);
+  for (const w of ws) {
+    const at = `單字 ${w.kanji}`;
+    const head = align(w.kanji, w.kana);
+    if (head === null) r.error(at, `漢字和假名對不上：${w.kanji}／${w.kana}`);
+    checkZh(w.zh, at, r);
+    checkZh(w.jz, `${at} 例句中文`, r);
+    if (seen.has(w.kanji)) r.error(at, `已經收錄在 ${seen.get(w.kanji)}`);
+    seen.set(w.kanji, '單字表');
+    if (!checkMarkup(w.jp, at, r, true) || head === null) continue;
+    const key = parse(w.jp).flatMap(c => c.toks).filter(t => t.key);
+    for (const h of parse(head).flatMap(c => c.toks).filter(t => t.r !== undefined)) {
+      // 長一點的詞字典會拆成好幾段（具体＋的），所以接起來比
+      if (!key.map(t => t.t).join('').includes(h.t)) r.error(at, `例句標出來的不是這個字：缺「${h.t}」`);
+      else if (!key.map(t => t.r ?? t.t).join('').includes(h.r!)) r.error(at, `「${h.t}」標成 ${key.map(t => t.r ?? t.t).join('')}，應該有 ${h.r}`);
+    }
+    if (!/\p{Script=Han}/u.test(w.kanji) && !key.map(t => t.t).join('').includes(w.kanji)) r.error(at, '例句標出來的不是這個字');
+    const n = plain(w.jp).length;
+    if (n > 34) r.warn(at, `例句 ${n} 字，單字例句建議 34 字以內`);
+  }
   return r;
 }
 

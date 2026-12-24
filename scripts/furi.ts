@@ -9,18 +9,26 @@ import { ROLES } from '../src/data/types.ts';
 export interface Furi { markup: string; unsure: string[]; auto: [word: string, reading: string][] }
 /** 字典裡的舊寫法或不合這裡用法的讀音 */
 const FIX: Record<string, Record<string, string>> = { 預: { あづ: 'あず' }, 後: { のち: 'あと' }, 私: { わたくし: 'わたし' }, 日本: { にっぽん: 'にほん' } };
+/** 字典常讀錯、但看前後文就能確定的，先補上讀音。原稿已經寫了 [讀音] 的不動 */
+const COMMON: [RegExp, string][] = [
+  [/何(?=(?:です|でも|で[^、]|でし|の[^か]|とか))/gu, '何[なん]'],
+  [/(?<=(?<!いつ)の)間(?=[、にはもずで])/gu, '間[あいだ]'],
+  [/(?<![\p{Script=Han}])行(?=っ[てた])/gu, '行[い]'],
+  [/(?<!\[)三千円(?!\[)/gu, '三千円[さんぜんえん]'],
+];
 const BASE = /[\p{Script=Han}々〆0-9０-９A-Za-z]/u;
 /** ^功能 後面可以直接接下文：作るのに^目的手間が。長的先比，免得 主題 只比到 主 */
 const SRC = new RegExp(`([\\p{Script=Han}々〆0-9０-９A-Za-z]+)\\[([^\\]]+)\\]|\\^(${[...ROLES].sort((a, b) => b.length - a.length).join('|')})|([/{}])|([\\s\\S])`, 'gu');
 
-export async function loadFuri(): Promise<(src: string) => Furi> {
+/** solid：句型卡。{…} 裡面是一個整體（に/対して 不拆），也不替它標助詞功能 */
+export async function loadFuri(): Promise<(src: string, solid?: boolean) => Furi> {
   const require = createRequire(import.meta.url);
   const kuromoji = require('kuromoji') as { builder(o: { dicPath: string }): { build(f: (e: Error | null, t: { tokenize(s: string): Token[] }) => void): void } };
   const tok = await new Promise<{ tokenize(s: string): Token[] }>((ok, no) =>
     kuromoji.builder({ dicPath: new URL('../node_modules/kuromoji/dict', import.meta.url).pathname }).build((e, t) => (e ? no(e) : ok(t))));
 
-  return raw => {
-    const src = withCounts(raw);
+  return (raw, solid = false) => {
+    const src = withCounts(COMMON.reduce((x, [re, to]) => x.replace(re, to), raw));
     let plain = '';
     const marks = new Map<number, string>(); // 位置 → 插在那個字前面的符號
     const runs: { at: number; end: number; r: string; hand: boolean }[] = [];
@@ -46,7 +54,11 @@ export async function loadFuri(): Promise<(src: string) => Furi> {
     const tokens = tok.tokenize(plain);
     if (!src.includes('/')) {
       // 順序是：收尾的 } 和功能、分界、開頭的 {
+      const keys: [number, number][] = [];
+      if (solid) { let a = -1; for (const [k, v] of [...marks].sort((x, y) => x[0] - y[0])) for (const ch of v) if (ch === '{') a = k; else if (ch === '}') keys.push([a, k]); }
       for (const c of chunker(tokens)) {
+        if (keys.some(([a, b]) => c.at > a && c.at < b)) continue;
+        if (keys.some(([, b]) => c.at === b || (c.at === b + 1 && /[、。]/.test(plain[b])))) c.role = undefined;
         const have = marks.get(c.at) ?? '';
         const close = have.replace(/\{/g, ''), open = have.includes('{') ? '{' : '';
         const last = c.at === plain.length;

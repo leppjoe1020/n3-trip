@@ -1,17 +1,18 @@
 // npm run compile：把 content/ 裡好寫的純文字稿，轉成網站用的 JSON。
 //   content/cards/b002.txt      → src/data/batches/b002.json
 //   content/reading/*.txt       → src/data/passages.json
+//   content/words/*.txt         → src/data/words.json
 // 讀音自動標；字典讀錯的字，在稿子裡直接寫 漢字[かな]。羅馬字由假名推導，不用寫。
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { align, romaji } from '../src/core/ruby.ts';
-import type { ContextCard, Passage, PassageLine, ReadingQuestion } from '../src/data/types.ts';
+import type { ContextCard, Passage, PassageLine, ReadingQuestion, WordItem } from '../src/data/types.ts';
 import { loadFuri } from './furi.ts';
 
 const furi = await loadFuri();
 const problems: string[] = [];
 const words = new Map<string, Set<string>>();
-const jp = (src: string, where: string) => {
-  const r = furi(src.trim());
+const jp = (src: string, where: string, solid = false) => {
+  const r = furi(src.trim(), solid);
   if (r.unsure.length) problems.push(`${where}  要手寫讀音：${r.unsure.join('、')}  ← ${src}`);
   for (const [w, k] of r.auto) words.set(w, (words.get(w) ?? new Set()).add(k));
   return r.markup;
@@ -54,7 +55,7 @@ for (const { name, text } of files('cards')) {
     const key = ({ T: 'textbook_example', A: 'anime_casual_example', S: 'solo_travel_example' } as const)[line[0] as 'T'];
     if (!key || line[1] !== ' ') { problems.push(`${c.id}  看不懂這一行：${line}`); continue; }
     const [a, zh] = pair(body, c.id);
-    c[key] = { jp: jp(a, `${c.id} ${line[0]}`), zh };
+    c[key] = { jp: jp(a, `${c.id} ${line[0]}`, c.group === 'grammar'), zh };
   }
   const order = ['id', 'group', 'kanji', 'kana', 'romaji', 'meaning_zh', 'textbook_example', 'anime_casual_example', 'solo_travel_example', 'grammar_tag', 'jlpt_level', 'common_trap'] as const;
   writeFileSync(new URL(`../src/data/batches/${name}.json`, import.meta.url), `${JSON.stringify({ schema: 2, batch: name, cards: cards.map(x => Object.fromEntries(order.map(k => [k, x[k]]))) }, null, 1)}\n`);
@@ -127,6 +128,18 @@ passages.flatMap(p => p.questions).forEach((q, i) => {
 });
 writeFileSync(new URL('../src/data/passages.json', import.meta.url), `${JSON.stringify(passages, null, 1)}\n`);
 console.log(`語境卡 ${total} 張，讀解 ${passages.length} 篇、${passages.reduce((n, x) => n + x.questions.length, 0)} 題`);
+
+/* ── 單字 ──
+   漢字 假名 中文|例句（{…} 標出這個字）|中文 */
+const list: WordItem[] = [];
+for (const { name, text } of files('words')) for (const line of text.split('\n')) {
+  if (!line.trim() || line.startsWith('#')) continue;
+  const m = /^(\S+) (\S+) ([^|]+)\|([^|]+)\|([^|]+)$/.exec(line);
+  if (!m) { problems.push(`${name}  單字行格式不對：${line}`); continue; }
+  list.push({ kanji: m[1], kana: m[2], zh: m[3].trim(), jp: jp(m[4], `${name} ${m[1]}`), jz: m[5].trim() });
+}
+writeFileSync(new URL('../src/data/words.json', import.meta.url), `${JSON.stringify(list, null, 1)}\n`);
+console.log(`單字 ${list.length} 個`);
 
 /** 一個字在不同句子讀法不同，或本來就容易讀錯，列出來看一眼 */
 const RISKY = /^(何|方|人|間|家|私|後|前|中|外|上|下|表|角|米|他|側|日|生|空|開|入|辛|止|降|今日|明日|昨日|一日|十分|人気|大人|一人|二人|二|一|三|皆|汚|怒|抱|注|被|臭|温|冷|覚|触|退|避|描|弾|頭|体|足|金|内|市場|色|音|声|品|物|者|手|目|口|店|席|駅|客|本|冊|分|時|月|年|円|番|号|階|度|回|枚|名|様|側)$/;

@@ -21,7 +21,8 @@
     "add-batch": "node scripts/add-batch.ts",
     "prosody": "node scripts/dump.ts .cache/lines.json && python3 scripts/prosody.py .cache/lines.json src/data/prosody.json",
     "audio": "node scripts/dump.ts .cache/lines.json && python3 scripts/make-audio.py .cache/lines.json",
-    "e2e": "node e2e/run.mjs"
+    "e2e": "node e2e/run.mjs",
+    "coverage": "node scripts/coverage.ts"
   },
   "dependencies": {
     "dexie": "^4.4.7",

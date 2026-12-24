@@ -48,6 +48,13 @@ export const TAGS = {
   'te-form': { zh: 'て形與命令形', axis: 'verb' },
   register: { zh: '口氣切換', axis: 'keigo' },
   'kanji-trap': { zh: '漢字陷阱', axis: 'kanji' },
+  // N3 句型：b012 之後的文法卡
+  compound: { zh: '複合助詞（について／に対して）', axis: 'particle' },
+  degree: { zh: '程度與限定（ほど／さえ／こそ）', axis: 'logic' },
+  timing: { zh: '時間關係（うちに／たびに）', axis: 'verb' },
+  reason: { zh: '原因與逆接（おかげで／くせに）', axis: 'logic' },
+  stance: { zh: '語氣判斷（べき／に違いない）', axis: 'keigo' },
+  suffix: { zh: '接尾（がち／っぽい／だらけ）', axis: 'verb' },
 } as const satisfies Record<string, { zh: string; axis: Axis }>;
 export type GrammarTag = keyof typeof TAGS;
 
@@ -67,7 +74,7 @@ export interface Example {
 /** N3 核心語境卡。欄位名照需求用 snake_case，方便和 LLM 產出的 JSON 直接對接 */
 export interface ContextCard {
   id: string;
-  group: 'verb' | 'keigo' | 'kanji' | 'adverb' | 'adj'; // kanji：名詞　adverb：副詞與接續詞　adj：形容詞與形容動詞
+  group: 'verb' | 'keigo' | 'kanji' | 'adverb' | 'adj' | 'grammar'; // kanji：名詞　adverb：副詞與接續詞　adj：形容詞與形容動詞　grammar：句型
   kanji: string;
   kana: string;
   romaji: string;
@@ -207,6 +214,17 @@ export interface Passage {
   docs: PassageDoc[];
   questions: ReadingQuestion[];
   words: { kanji: string; kana: string; zh: string }[];
+}
+
+/* ───────────── 單字 ───────────── */
+
+/** 單字表：一個字配一句。語境卡負責「會用」，這裡負責補 N3 的字量 */
+export interface WordItem {
+  kanji: string;
+  kana: string;
+  zh: string;
+  jp: Markup;
+  jz: string;
 }
 
 /** 批次擴充或在 App 內匯入時的檔案格式 */

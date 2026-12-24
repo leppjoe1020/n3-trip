@@ -57,7 +57,7 @@ export function contextFace(c: ContextCard): Face {
     audio: head,
     tag: c.grammar_tag,
     weight: ['kanji', 'keigo'].includes(TAGS[c.grammar_tag].axis) ? 0.7 : 0.3,
-    front: <StationSign big kanji={c.kanji} kana={c.kana} romaji={c.romaji} line={({ keigo: 'anime', kanji: 'trip', adverb: 'studio', adj: 'read', verb: 'card' } as const)[c.group]} zh={c.jlpt_level} />,
+    front: <StationSign big kanji={c.kanji} kana={c.kana} romaji={c.romaji} line={({ keigo: 'anime', kanji: 'trip', adverb: 'studio', adj: 'read', verb: 'card', grammar: 'gap' } as const)[c.group]} zh={c.jlpt_level} />,
     back: (
       <>
         <div className="flex items-start gap-2">
