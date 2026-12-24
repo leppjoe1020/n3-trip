@@ -2,10 +2,11 @@
 //   content/cards/b002.txt      → src/data/batches/b002.json
 //   content/reading/*.txt       → src/data/passages.json
 //   content/words/*.txt         → src/data/words.json
+//   content/listening/*.txt     → src/data/listening.json
 // 讀音自動標；字典讀錯的字，在稿子裡直接寫 漢字[かな]。羅馬字由假名推導，不用寫。
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { align, romaji } from '../src/core/ruby.ts';
-import type { ContextCard, Passage, PassageLine, ReadingQuestion, WordItem } from '../src/data/types.ts';
+import type { ContextCard, ListenItem, Passage, PassageLine, ReadingQuestion, WordItem } from '../src/data/types.ts';
 import { loadFuri } from './furi.ts';
 
 const furi = await loadFuri();
@@ -140,6 +141,61 @@ for (const { name, text } of files('words')) for (const line of text.split('\n')
 }
 writeFileSync(new URL('../src/data/words.json', import.meta.url), `${JSON.stringify(list, null, 1)}\n`);
 console.log(`單字 ${list.length} 個`);
+
+/* ── 聽解 ──
+   == lt01 task p 場景中文          代號、題型、用在哪（p 平常、m1–m3 模擬考）
+   N 旁白|中文                      task 和 point 的最後一句就是問題
+   M 男生的話|中文　F 女生的話|中文
+   Q 聽完才問的問題|中文            只有 gist 需要
+   + 正解|為什麼對
+   - 陷阱|選項|為什麼錯
+   K 怎麼聽 */
+const listening: ListenItem[] = [];
+for (const { text } of files('listening')) {
+  let x: ListenItem | null = null;
+  for (const line of text.split('\n')) {
+    if (!line.trim() || line.startsWith('#')) continue;
+    const sign = line[0], body = line.slice(2).trim(), at = x?.id ?? '?';
+    if (line.startsWith('== ')) {
+      const m = /^(\S+) (task|point|gist|say|reply) (p|m[123]) (.+)$/.exec(body.replace(/^= /, '').trim());
+      if (!m) { problems.push(`聽解標題行格式不對：${line}`); x = null; continue; }
+      x = { id: m[1], type: m[2] as ListenItem['type'], use: m[3] as ListenItem['use'], place_zh: m[4], intro: { jp: '', zh: '' }, lines: [], ask: null, options: [] };
+      listening.push(x);
+      continue;
+    }
+    if (!x) { problems.push(`不知道屬於哪一題：${line}`); continue; }
+    if (sign === 'N') {
+      const [a, zh] = pair(body, at);
+      if (x.type === 'task' || x.type === 'point') {
+        // 旁白的最後一句是問題，拆開才能在對話後再問一次
+        const js = a.match(/[^。]+。/g) ?? [a], zs = zh.match(/[^。？]+[。？]/g) ?? [zh];
+        x.intro = { jp: jp(js.slice(0, -1).join(''), at), zh: zs.slice(0, -1).join('') };
+        x.ask = { jp: jp(js.at(-1)!, at), zh: zs.at(-1)! };
+      } else x.intro = { jp: jp(a, at), zh };
+    } else if (sign === 'M' || sign === 'F') {
+      const [a, zh] = pair(body, at);
+      x.lines.push({ who: sign, jp: jp(a, at), zh });
+    } else if (sign === 'Q') {
+      const [a, zh] = pair(body, at);
+      x.ask = { jp: jp(a, at), zh };
+    } else if (sign === '+') {
+      const [t, why] = body.split('|').map(s => s.trim());
+      x.options.push({ text: jp(t, at), ok: true, why });
+    } else if (sign === '-') {
+      const [trap, t, why] = body.split('|').map(s => s.trim());
+      x.options.push({ text: jp(t, at), ok: false, trap: trap as ReadingQuestion['options'][number]['trap'], why });
+    } else if (sign === 'K') x.tip = body;
+    else problems.push(`${at}  看不懂這一行：${line}`);
+  }
+}
+listening.forEach((x, i) => {
+  const right = x.options.findIndex(o => o.ok);
+  if (right < 0) return;
+  const [o] = x.options.splice(right, 1);
+  x.options.splice(SPOT[(i * 5 + 3) % SPOT.length] % (x.options.length + 1), 0, o);
+});
+writeFileSync(new URL('../src/data/listening.json', import.meta.url), `${JSON.stringify(listening, null, 1)}\n`);
+console.log(`聽解 ${listening.length} 題`);
 
 /** 一個字在不同句子讀法不同，或本來就容易讀錯，列出來看一眼 */
 const RISKY = /^(何|方|人|間|家|私|後|前|中|外|上|下|表|角|米|他|側|日|生|空|開|入|辛|止|降|今日|明日|昨日|一日|十分|人気|大人|一人|二人|二|一|三|皆|汚|怒|抱|注|被|臭|温|冷|覚|触|退|避|描|弾|頭|体|足|金|内|市場|色|音|声|品|物|者|手|目|口|店|席|駅|客|本|冊|分|時|月|年|円|番|号|階|度|回|枚|名|様|側)$/;

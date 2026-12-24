@@ -43,10 +43,14 @@ export interface Plan {
   setsDone: number;
 }
 
+/** 中斷後回來的那兩天只排這些：看幾張還記得的卡，換幾句台詞 */
+export const BACK_SETS: Station[][] = [['cards', 'anime']];
+
 /** 完成數依序抵掉各份的站，所以先做哪一站都算數 */
-export function plan(done: Partial<Record<Station, number>>, setsPerDay: number): Plan {
+export function plan(done: Partial<Record<Station, number>>, setsPerDay: number, when: { today?: number; back?: boolean } = {}): Plan {
   const left: Partial<Record<Station, number>> = { ...done };
-  const sets = SETS.slice(0, setsPerDay);
+  const sets = when.back ? BACK_SETS : SETS.slice(0, setsPerDay);
+  setsPerDay = sets.length;
   const stops = sets.flatMap((list, set) =>
     list.map((station): Stop => {
       const has = (left[station] ?? 0) > 0;
@@ -59,8 +63,10 @@ export function plan(done: Partial<Record<Station, number>>, setsPerDay: number)
   return { stops, next, set: next ? next.set + 1 : setsPerDay, setsDone };
 }
 
-/** 距離某一天還有幾天。today 是日序 */
-export const daysUntil = (date: string, today: number) => {
+/** YYYY-MM-DD → 日序 */
+export const dayOf = (date: string) => {
   const [y, m, d] = date.split('-').map(Number);
-  return Math.floor(Date.UTC(y, m - 1, d) / 86_400_000) - today;
+  return Math.floor(Date.UTC(y, m - 1, d) / 86_400_000);
 };
+/** 距離某一天還有幾天。today 是日序 */
+export const daysUntil = (date: string, today: number) => dayOf(date) - today;

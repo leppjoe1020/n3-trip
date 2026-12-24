@@ -100,7 +100,7 @@ export function submit(a: Answer): Promise<CardRow | null> {
     await patchDay(day, d => {
       if (a.grade > 0) d.ok++;
       else d.ng++;
-      if (!old && a.kind === 'ctx') d.newCards++;
+      if (!old && (a.kind === 'ctx' || a.kind === 'word')) d.newCards++;
     });
     return row;
   }));

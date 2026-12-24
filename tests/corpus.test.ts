@@ -3,7 +3,7 @@ import { countReading, withCounts } from '../scripts/count.ts';
 import { loadFuri } from '../scripts/furi.ts';
 import { freshOrder } from '../src/core/queue.ts';
 import { parse, speakText } from '../src/core/ruby.ts';
-import { builtinCards } from '../src/data/content.ts';
+import { builtinCards, wordItems } from '../src/data/content.ts';
 import type { GrammarTag } from '../src/data/types.ts';
 
 describe('數量詞讀音', () => {
@@ -82,6 +82,22 @@ describe('新卡順序', () => {
     const weak = new Set<GrammarTag>(['passive']);
     const first = freshOrder(builtinCards, weak).slice(0, 12).filter(id => tag.get(id) === 'passive');
     expect(first).toHaveLength(6);
+  });
+});
+
+describe('單字表', () => {
+  it('平均插在語境卡之間，每個字剛好一次', () => {
+    const words = wordItems.map(w => w.kanji);
+    const ids = freshOrder(builtinCards, new Set(), words);
+    expect(ids.length).toBe(builtinCards.length + words.length);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (let i = 0; i + 40 <= ids.length * 0.9; i += 40) expect(ids.slice(i, i + 40).filter(x => x.startsWith('word:')).length, `第 ${i} 張起`).toBeGreaterThanOrEqual(8);
+  });
+  it('N3 句型在前六成排完，留時間再見幾次', () => {
+    const ids = freshOrder(builtinCards, new Set(), wordItems.map(w => w.kanji));
+    const grammar = new Set(builtinCards.filter(c => c.group === 'grammar').map(c => c.id));
+    expect(grammar.size).toBeGreaterThan(90);
+    expect(Math.max(...ids.map((id, i) => (grammar.has(id) ? i : 0)))).toBeLessThan(ids.length * 0.65);
   });
 });
 

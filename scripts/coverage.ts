@@ -23,7 +23,8 @@ const rows: GrammarRow[] = readFileSync(new URL('../content/scope/n3-grammar.tsv
 const n3 = rows.filter(r => r.from !== 'N4'), n4 = rows.filter(r => r.from === 'N4');
 const grade = (r: GrammarRow) => (r.taught && r.seen >= 3 ? '夠' : r.taught || r.seen >= 3 ? '薄' : r.seen ? '只見過' : '沒有');
 for (const [zh, set] of [['N3 句型', n3], ['N4 底子', n4]] as const) {
-  const by = Object.groupBy(set, grade);
+  const by: Partial<Record<ReturnType<typeof grade>, GrammarRow[]>> = {};
+  for (const r of set) (by[grade(r)] ??= []).push(r);
   console.log(`${zh} ${set.length} 個：夠 ${by.夠?.length ?? 0}、薄 ${by.薄?.length ?? 0}、只見過 ${by.只見過?.length ?? 0}、沒有 ${by.沒有?.length ?? 0}`);
   for (const k of ['沒有', '只見過', '薄'] as const) if (by[k]) console.log(`  ${k}：${by[k].map(r => `${r.name}(${r.seen})`).join('、')}`);
 }

@@ -1,5 +1,5 @@
 // 內容檢查。命令列（npm run validate）、單元測試、App 內匯入都用同一份規則。
-import { ROLES, TAGS, TRAPS, type CardBatch, type ContextCard, type Passage, type SeedData, type Markup, type WordItem } from '../data/types.ts';
+import { ROLES, TAGS, TRAPS, type CardBatch, type ContextCard, type Passage, type SeedData, type ListenItem, type Markup, type WordItem } from '../data/types.ts';
 import { evidence, lineOfWord, linesOf } from './reading.ts';
 import { align, missingReading, parse, plain, romaji, toHira } from './ruby.ts';
 import { diff } from './text.ts';
@@ -214,6 +214,38 @@ export function checkWords(ws: WordItem[], taken: Map<string, string>): Report {
     if (!/\p{Script=Han}/u.test(w.kanji) && !key.map(t => t.t).join('').includes(w.kanji)) r.error(at, '例句標出來的不是這個字');
     const n = plain(w.jp).length;
     if (n > 34) r.warn(at, `例句 ${n} 字，單字例句建議 34 字以內`);
+  }
+  return r;
+}
+
+/** 聽解：選項數量、剛好一個正解、每個錯的都說明是哪種陷阱 */
+export function checkListening(xs: ListenItem[]): Report {
+  const r = new Report();
+  const ids = new Set<string>();
+  for (const x of xs) {
+    if (ids.has(x.id)) r.error(x.id, 'id 重複');
+    ids.add(x.id);
+    const want = x.type === 'say' || x.type === 'reply' ? 3 : 4;
+    if (x.options.length !== want) r.error(x.id, `${x.type} 要有 ${want} 個選項，現在 ${x.options.length} 個`);
+    if (x.options.filter(o => o.ok).length !== 1) r.error(x.id, '正解要剛好一個');
+    if (new Set(x.options.map(o => plain(o.text))).size !== x.options.length) r.error(x.id, '選項重複');
+    if (x.type !== 'reply') { checkMarkup(x.intro.jp, `${x.id}.intro`, r); checkZh(x.intro.zh, `${x.id}.intro.zh`, r); }
+    if (['task', 'point', 'gist'].includes(x.type)) {
+      if (!x.ask) r.error(x.id, '沒有問題');
+      if (!x.lines.length) r.error(x.id, '沒有對話');
+      if (!x.tip) r.error(x.id, '沒有寫怎麼聽');
+      const n = x.lines.map(l => plain(l.jp)).join('').length;
+      if (n < 70 || n > 260) r.warn(x.id, `對話 ${n} 字，建議 70–260`);
+    }
+    if (x.type === 'reply' && x.lines.length !== 1) r.error(x.id, '即時応答只有一句話');
+    if (x.ask) { checkMarkup(x.ask.jp, `${x.id}.ask`, r); checkZh(x.ask.zh, `${x.id}.ask.zh`, r); }
+    x.lines.forEach((l, i) => { checkMarkup(l.jp, `${x.id}.${i}`, r); checkZh(l.zh, `${x.id}.${i}.zh`, r); });
+    for (const o of x.options) {
+      checkMarkup(o.text, x.id, r);
+      checkZh(o.why, `${x.id} ${plain(o.text)}`, r);
+      if (o.ok === !!o.trap) r.error(x.id, `${plain(o.text)}：正解不寫陷阱，錯的一定要寫`);
+      if (o.trap && !(o.trap in TRAPS)) r.error(x.id, `沒有 ${o.trap} 這種陷阱`);
+    }
   }
   return r;
 }

@@ -180,6 +180,10 @@ export const TRAPS = {
   reverse: '意思相反',
   part: '只對一半',
   cond: '漏看條件',
+  // 聽解常見的三種
+  sound: '聽起來像',
+  who: '主客弄反',
+  polite: '口氣不合',
 } as const;
 export type Trap = keyof typeof TRAPS;
 
@@ -225,6 +229,34 @@ export interface WordItem {
   zh: string;
   jp: Markup;
   jz: string;
+}
+
+/* ───────────── 聽解 ───────────── */
+
+/** 五種大問，和日檢 N3 相同 */
+export const LISTEN = {
+  task: { zh: '課題理解', jp: '課題理解', what: '聽完要知道接下來做什麼。題目和選項先看得到。' },
+  point: { zh: '重點理解', jp: 'ポイント理解', what: '先看選項，只抓一個重點：理由、時間、感想。' },
+  gist: { zh: '概要理解', jp: '概要理解', what: '事先不給題目。聽完整段，再聽問題和選項。' },
+  say: { zh: '該怎麼說', jp: '発話表現', what: '聽一個場面，選這時候該說的話。' },
+  reply: { zh: '馬上回答', jp: '即時応答', what: '聽一句話，馬上選最合適的回答。' },
+} as const;
+export type ListenType = keyof typeof LISTEN;
+/** 用在平常練習，還是哪一回模擬考 */
+export type Use = 'p' | 'm1' | 'm2' | 'm3';
+
+export interface ListenItem {
+  id: string;
+  type: ListenType;
+  use: Use;
+  place_zh: string;
+  /** 旁白：場面說明 */
+  intro: Line;
+  lines: (Line & { who: 'M' | 'F' })[];
+  /** 問題。say 和 reply 沒有另外的問題 */
+  ask: Line | null;
+  options: { text: Markup; ok: boolean; trap?: Trap; why: string }[];
+  tip?: string;
 }
 
 /** 批次擴充或在 App 內匯入時的檔案格式 */

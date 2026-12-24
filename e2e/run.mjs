@@ -40,6 +40,8 @@ async function test(name, opts, fn) {
 const ok = (v, msg) => { if (!v) throw new Error(msg); };
 const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}：預期 ${JSON.stringify(b)}，實際 ${JSON.stringify(a)}`);
 const open = async (ctx, hash = '') => { const p = await ctx.newPage(); p.setDefaultTimeout(9000); await p.goto(URL_ + hash); await p.waitForSelector('main h1'); return p; };
+/** 卡片頁上寫的「還有幾張」。每天放幾張新的會隨離考試天數改變，不能寫死 */
+const inQueue = async p => Number(/還有 (\d+) 張/.exec(await p.locator('main header').innerText())[1]);
 const go = (p, hash) => p.evaluate(h => { location.hash = h; }, hash);
 /** 用真的觸控事件拖一段。from 不給就從卡片中間開始 */
 const drag = async (p, cdp, from, dx, dy, pause = 12, steps = 8, rest = 450) => {
@@ -81,8 +83,17 @@ await test('鍵盤翻卡：空白鍵翻面、1–4 評分，按住或連按只�
   eq((await table(p, 'logs')).map(l => l.grade), [0, 3], '紀錄');
 });
 
+/** 一天一份時，一輪會放 6 張新的，夠滑一輪 */
+const oneSet = async (ctx, hash) => {
+  const p = await open(ctx, '#me');
+  await p.locator('[aria-label="每天幾份"] button', { hasText: '1' }).click();
+  await p.waitForSelector('[aria-label="每天幾份"] button[aria-pressed="true"]:text("1")');
+  await go(p, hash);
+  await p.waitForSelector('text=點一下翻面');
+  return p;
+};
 await test('手機滑動：往右記得、往左忘了，滑不夠會彈回來', PHONE, async ctx => {
-  const p = await open(ctx, '#cards');
+  const p = await oneSet(ctx, '#cards');
   const cdp = await ctx.newCDPSession(p);
   const swipe = (dx, pause = 12, steps = 8) => drag(p, cdp, null, dx, 0, pause, steps);
   const flip = async () => { await p.locator('article button', { hasText: '點一下翻面' }).tap(); await p.waitForSelector('[aria-label="評分"]'); };
@@ -320,8 +331,9 @@ await test('沒有 IndexedDB：改用記憶體，照樣能用並提醒', {}, asy
   await p.waitForSelector('text=這個視窗不能存檔');
   await p.keyboard.press(' ');
   await p.waitForSelector('[aria-label="評分"]');
+  const left = await inQueue(p);
   await p.keyboard.press('3');
-  await p.waitForSelector('text=還有 5 張');
+  await p.waitForSelector(`text=還有 ${left - 1} 張`);
   await go(p, 'me');
   await p.waitForSelector('text=目前是暫存模式');
 });
@@ -428,9 +440,11 @@ await test('匯入內容包：有錯擋下來，通過才加入，當天就排�
 
 await test('備份：下載、還原，壞檔擋下來', { acceptDownloads: true }, async ctx => {
   const p = await open(ctx, '#cards');
+  await p.waitForSelector('text=點一下翻面');
+  const left = await inQueue(p);
   await p.keyboard.press(' ');
   await p.keyboard.press('3');
-  await p.waitForSelector('text=還有 5 張');
+  await p.waitForSelector(`text=還有 ${left - 1} 張`);
   await go(p, 'me');
   const [dl] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: '下載備份' }).click()]);
   const file = await dl.path();

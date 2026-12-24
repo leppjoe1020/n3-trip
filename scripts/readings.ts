@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { chunkMoras } from '../src/core/prosody.ts';
 import { PUNCT, parse, toHira, type Chunk } from '../src/core/ruby.ts';
-import { allLines, passageLines } from '../src/data/content.ts';
+import { allLines, listenLines, passageLines } from '../src/data/content.ts';
 import { readBatches } from './lib.ts';
 
 interface Token { surface_form: string; pos: string; reading?: string; pronunciation?: string }
@@ -47,7 +47,7 @@ kuromoji.builder({ dicPath: new URL('../node_modules/kuromoji/dict', import.meta
   const seen = new Set<string>();
   const bad: { id: string; text: string; ours: string; dict: string }[] = [];
   const fresh: Record<string, string> = {};
-  for (const l of [...allLines(readBatches().flatMap(b => b.data.cards)), ...passageLines()]) {
+  for (const l of [...allLines(readBatches().flatMap(b => b.data.cards)), ...passageLines(), ...listenLines()]) {
     const chunks = parse(l.jp);
     const text = chunks.map(c => c.text).join('');
     if (seen.has(text)) continue;

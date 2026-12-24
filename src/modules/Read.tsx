@@ -25,6 +25,9 @@ const TIP: Record<Trap, string> = {
   reverse: '注意 〜ない、〜前、〜後，意思常常剛好相反。',
   part: '選項前半對，也要把後半看完。',
   cond: '條件通常不只一個，每個都要符合。',
+  sound: '聽到一樣的字不代表就是答案，要聽整句的意思。',
+  who: '先分清楚是誰要做、誰說的。',
+  polite: '意思對還不夠，要看是對誰說。',
 };
 
 export function Read({ arg }: { arg: string }) {

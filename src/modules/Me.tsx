@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { FLOOR_SECONDS, NEW_PER_DAY } from '../core/queue.ts';
+import { FLOOR_SECONDS } from '../core/queue.ts';
+import { FINAL_DAYS, NEW_CAP, pace } from '../core/pace.ts';
 import { daysUntil } from '../core/route.ts';
 import { lamp, mastery } from '../core/weakness.ts';
 import { checkBatch, type Report } from '../core/validate.ts';
@@ -9,7 +10,7 @@ import { FILE_VOICE, audioSize, cacheAllAudio, jaVoices, retryEngine, say, setSp
 import { exportBackup, parkCard, parseBackup, removePack, restoreBackup, reviveCard, savePack, saveSettings, type Backup, type Settings } from '../store/actions.ts';
 import { db, storageMode, type DayRow } from '../store/db.ts';
 import { useAxes, useDays, useSettings, useTagMap, useToday } from '../store/hooks.ts';
-import { useLibrary } from '../store/library.ts';
+import { learnedNew, totalNew, useLibrary } from '../store/library.ts';
 import { setPrefs, usePrefs } from '../store/prefs.ts';
 import { Lamp, PageHead, Panel, Radar, Segment } from '../ui/bits.tsx';
 import { useSpeech } from '../ui/jp.tsx';
@@ -125,10 +126,10 @@ function Exam() {
   const s = useSettings();
   const today = useToday();
   const lib = useLibrary();
-  const learned = useLiveQuery(() => db.cards.where('kind').equals('ctx').count(), [], 0);
+  const learned = useLiveQuery(() => learnedNew(), [], 0);
   const left = daysUntil(s.examDate, today);
-  const rest = lib.cards.length - learned;
-  const pace = NEW_PER_DAY[s.setsPerDay];
+  const rest = totalNew(lib) - learned;
+  const p = pace(rest, today, today + left, s.setsPerDay);
   return (
     <Panel>
       <H>考試與份量</H>
@@ -141,7 +142,10 @@ function Exam() {
         <Segment label="每天幾份" value={s.setsPerDay} onChange={v => void saveSettings({ setsPerDay: v })} options={([1, 2, 3, 4] as Settings['setsPerDay'][]).map(v => ({ v, zh: `${v}` }))} className={PRESSED} />
       </Field>
       <p className="border-t border-rule pt-3 text-sm">
-        每天最多放 {pace} 張新卡。{rest > 0 ? <>內容庫還有 <b>{rest}</b> 張沒學，照這個速度約 <b>{Math.ceil(rest / pace)}</b> 天用完。</> : '內容庫的卡都學過了，要匯入新的內容包才有新卡。'}
+        {rest <= 0 ? '新教材都學過了，接下來靠複習和模擬。' : p.perDay === 0 ? `離考試不到 ${FINAL_DAYS} 天，不再放新教材，專心複習。` : <>
+          還有 <b>{rest}</b> 張新的，平均排到考前四週，每天 <b>{p.perDay}</b> 張。
+          {p.reach < rest && <> 每天 {s.setsPerDay} 份最多放 {NEW_CAP[s.setsPerDay]} 張，會有約 {rest - p.reach} 張排不到；排在最後的是單字，N3 句型會先學完。</>}
+        </>}
       </p>
       <Field label="畫面">
         <ThemePicker />

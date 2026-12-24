@@ -1,13 +1,14 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { NEW_PER_DAY, buildQueue, freshOrder } from '../core/queue.ts';
-import { plan } from '../core/route.ts';
+import { BACK_LIMIT, comeback, pace } from '../core/pace.ts';
+import { buildQueue } from '../core/queue.ts';
+import { dayOf, plan } from '../core/route.ts';
 import { newState, review, type Grade } from '../core/srs.ts';
 import { lamp } from '../core/weakness.ts';
 import { say, stop } from '../speech/speak.ts';
-import { cardId, finishStation, getSettings, submit, type Settings } from '../store/actions.ts';
+import { finishStation, getSettings, submit, type Settings } from '../store/actions.ts';
 import { dayIndex, db, type CardKind, type CardRow } from '../store/db.ts';
-import { hasContent, useLibrary, type Library } from '../store/library.ts';
+import { freshIds, hasContent, totalNew, useLibrary, wordBook, type Library } from '../store/library.ts';
 import { NextStop, PageHead, Panel } from '../ui/bits.tsx';
 import { useBackCushion, useEdgeGuard } from '../ui/edge.ts';
 import { SpeechNotice } from '../ui/jp.tsx';
@@ -24,14 +25,19 @@ const SESSION = 40;
 
 async function startSession(lib: Library): Promise<{ ids: string[]; settings: Settings; pass: boolean }> {
   const today = dayIndex();
-  const [rows, tags, day, settings] = await Promise.all([db.cards.toArray(), db.tags.toArray(), db.days.get(today), getSettings()]);
-  const perDay = NEW_PER_DAY[settings.setsPerDay];
-  const newLeft = Math.min(perDay - (day?.newCards ?? 0), Math.ceil(perDay / settings.setsPerDay));
+  const [rows, tags, days, settings] = await Promise.all([db.cards.toArray(), db.tags.toArray(), db.days.toArray(), getSettings()]);
+  const day = days.find(d => d.day === today);
   const weak = new Set(tags.filter(t => ['red', 'amber'].includes(lamp(t))).map(t => t.tag));
-  const fresh = freshOrder(lib.cards, weak).map(id => cardId('ctx', id));
+  const fresh = freshIds(lib, weak, new Set(rows.map(r => r.id)));
   // 內容包被移除的卡沒有內容可看，先濾掉，才不會佔掉這一輪的名額
-  const ids = buildQueue(rows.filter(r => hasContent(r, lib)), fresh, today, newLeft, SESSION);
-  return { ids, settings, pass: !ids.length && plan(day?.done ?? {}, settings.setsPerDay).next?.station === 'cards' };
+  const mine = rows.filter(r => hasContent(r, lib));
+  const back = comeback(days, today);
+  // 今天已經看過的也算進來，做完第一輪之後份量才不會變
+  const due = mine.filter(r => r.status === 'active' && r.state.interval > 0 && (r.state.due <= today || r.state.last === today)).length - (day?.newCards ?? 0);
+  const perDay = back ? BACK_LIMIT[back.nth].fresh : pace(fresh.length + (day?.newCards ?? 0), today, dayOf(settings.examDate), settings.setsPerDay, due).perDay;
+  const newLeft = Math.min(perDay - (day?.newCards ?? 0), Math.ceil(perDay / settings.setsPerDay));
+  const ids = buildQueue(mine, fresh, today, back ? perDay - (day?.newCards ?? 0) : newLeft, back ? BACK_LIMIT[back.nth].cards : SESSION, !!back || due > SESSION * 2);
+  return { ids, settings, pass: !ids.length && plan(day?.done ?? {}, settings.setsPerDay, { today, back: !!back }).next?.station === 'cards' };
 }
 
 const split = (id: string) => {
@@ -224,7 +230,7 @@ function Done({ seen, more }: { seen: { n: number; ng: number }; more: () => voi
     return {
       tomorrow: rows.filter(r => r.status === 'active' && r.state.due === today + 1).length,
       priority: rows.filter(r => r.status === 'active' && r.priority === 1).length,
-      left: lib.cards.length - rows.filter(r => r.kind === 'ctx').length,
+      left: totalNew(lib) - rows.filter(r => r.kind === 'ctx' || (r.kind === 'word' && wordBook.has(r.ref))).length,
       due: rows.filter(r => r.status === 'active' && r.state.interval > 0 && r.state.due <= today).length,
     };
   }, [today, lib]);
@@ -234,8 +240,8 @@ function Done({ seen, more }: { seen: { n: number; ng: number }; more: () => voi
       {stats && (
         <Panel className="max-w-[36rem]">
           <p>明天會有 <b>{stats.tomorrow}</b> 張到期，其中 <b>{stats.priority}</b> 張優先。</p>
-          {stats.left === 0 && <p className="mt-2">語境卡都學過一輪了。要加新的，到<a href="#me" className="font-bold underline">我的</a>匯入內容包。</p>}
-          {stats.left > 0 && <p className="mt-2 text-sub">還有 {stats.left} 張沒學過。每天只放一部分，是為了讓明天的複習量做得完。</p>}
+          {stats.left === 0 && <p className="mt-2">新教材都學過一輪了，接下來靠複習和模擬。</p>}
+          {stats.left > 0 && <p className="mt-2 text-sub">還有 {stats.left} 張沒學過，平均排到考前四週。每天只放一部分，複習量才做得完。</p>}
         </Panel>
       )}
       <NextStop here="cards" onStay={more}>{stats && stats.due > 0 && <button type="button" className="btn" onClick={more}>還有 {stats.due} 張到期，再看一輪</button>}</NextStop>
