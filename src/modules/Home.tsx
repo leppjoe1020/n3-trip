@@ -72,7 +72,7 @@ export function Home() {
           <div className="safe-x mx-auto grid max-w-[1080px] gap-x-8 gap-y-4 py-4 md:grid-cols-[auto_1fr_auto] md:items-center">
             <div className="flex items-center gap-4">
               <button type="button" onClick={depart} className="btn btn-go min-h-14 px-7 text-xl">{p.next ? '發車' : '再闖一關'}</button>
-              <p className="max-w-[15rem] text-sm leading-snug">{first ? '第一次來，先做 10 題暖身，弱點雷達就會出現。' : back && p.next?.station === 'cards' ? '看幾張還記得的卡，約 4 分鐘' : stop.what}</p>
+              <p className="max-w-[15rem] text-sm leading-snug">{back && p.next?.station === 'cards' ? '看幾張還記得的卡，約 4 分鐘' : first ? '第一次來，先做 10 題暖身，弱點雷達就會出現。' : stop.what}</p>
             </div>
             <ol className="flex min-w-0 items-start" aria-label={`第 ${p.set} 份的停靠站`}>
               {mine.map((s, i) => {

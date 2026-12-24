@@ -63,6 +63,8 @@ export interface SimDay {
   cards: number;
   fresh: number;
   minutes: number;
+  /** 答對幾張 */
+  ok: number;
   /** 收工時還有幾張到期沒看 */
   backlog: number;
   back: 0 | 1 | 2;
@@ -154,7 +156,7 @@ export function simulate(who: Learner, { start = dayOf('2026-12-26'), exam = day
       if (enough === null && Object.values(asked).every(x => x >= MIN_ITEMS)) enough = n + 1;
     }
     const backlog = [...rows.values()].filter(r => r.status === 'active' && r.state.interval > 0 && r.state.due <= day).length;
-    out.push({ day, sets: does && back ? 1 : does, cards: shown, fresh: row.newCards, minutes: row.seconds / 60, backlog, back: does && back ? back.nth : 0 });
+    out.push({ day, sets: does && back ? 1 : does, cards: shown, fresh: row.newCards, minutes: row.seconds / 60, ok: row.ok, backlog, back: does && back ? back.nth : 0 });
   }
   const mine = [...rows.keys()].filter(isNew);
   const sum = mine.reduce((a, id) => a + recall(mem.get(id)!, exam), 0);
@@ -175,7 +177,7 @@ export const summary = (r: SimResult) => {
   return {
     came: on.length, cardsMid: q(cards, 0.5), cardsTop: cards.at(-1)!, minMid: Math.round(q(mins, 0.5)), minTop: Math.round(mins.at(-1)!),
     backlogMax: Math.max(...r.days.map(d => d.backlog)), backlogEnd: r.days.at(-1)!.backlog,
-    back: back.length ? { times: back.length, cards: Math.max(...back.map(d => d.cards)), minutes: Math.round(Math.max(...back.map(d => d.minutes))), clear: Math.max(...clear) } : null,
+    back: back.length ? { times: back.length, cards: Math.max(...back.map(d => d.cards)), minutes: Math.round(Math.max(...back.map(d => d.minutes))), ok: Math.min(...back.map(d => d.ok / d.cards)), clear: Math.max(...clear) } : null,
   };
 };
 
@@ -186,7 +188,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`${who.zh}（${who.what}）`);
     console.log(`  來 ${s.came}／${r.days.length} 天，一天中位數 ${s.cardsMid} 張、${s.minMid} 分鐘；最多的一天 ${s.cardsTop} 張、${s.minTop} 分鐘`);
     console.log(`  考前四週學過 ${r.learned}／${r.total}（${pct(r.learned / r.total)}），N3 句型 ${r.grammar[0]}／${r.grammar[1]}；考試當天學過的平均記得 ${pct(r.memory)}，約 ${r.solid} 張；複習答對 ${pct(r.kept)}；卡住 ${r.leeches} 張`);
-    console.log(`  積欠最多 ${s.backlogMax} 張，考前一天 ${s.backlogEnd} 張${s.back ? `；回來第一天最多 ${s.back.cards} 張、${s.back.minutes} 分鐘，最慢 ${s.back.clear} 天還清（中斷 ${s.back.times} 次）` : ''}；第 ${r.enough} 天起首頁估得出分數`);
+    console.log(`  積欠最多 ${s.backlogMax} 張，考前一天 ${s.backlogEnd} 張${s.back ? `；回來第一天最多 ${s.back.cards} 張、${s.back.minutes} 分鐘，至少答對 ${pct(s.back.ok)}，最慢 ${s.back.clear} 天還清（中斷 ${s.back.times} 次）` : ''}；第 ${r.enough} 天起首頁估得出分數`);
     if (process.argv.includes('--weeks')) {
       for (let w = 0; w * 7 < r.days.length; w++) {
         const ds = r.days.slice(w * 7, w * 7 + 7), on = ds.filter(d => d.sets);
