@@ -55,7 +55,7 @@ const all = [...existing, ...good];
 const byTag = new Map<string, number>();
 for (const c of all) byTag.set(c.grammar_tag, (byTag.get(c.grammar_tag) ?? 0) + 1);
 console.log(`\n收進 ${good.length} 張，退回 ${bad.length} 張，重複略過 ${[...dup].filter(id => !failed.has(id)).length} 張。`);
-console.log(`目前 ${all.length} 張卡，${all.length * 3} 句。離 500 句還差 ${Math.max(0, 500 - all.length * 3)} 句，約 ${Math.max(0, Math.ceil((500 - all.length * 3) / 30))} 批。`);
+console.log(`目前 ${all.length} 張卡，${all.length * 3} 句。`);
 console.log(`最少的標籤：${(Object.keys(TAGS) as string[]).map(t => [t, byTag.get(t) ?? 0] as const).sort((a, b) => a[1] - b[1]).slice(0, 4).map(([t, n]) => `${t} ${n}`).join('、')}`);
 
 if (bad.length) {
