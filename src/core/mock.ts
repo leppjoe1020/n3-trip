@@ -12,6 +12,8 @@ export const PARTS = {
 } as const;
 export type PartId = keyof typeof PARTS;
 export const PART_IDS = Object.keys(PARTS) as PartId[];
+/** 每一回建議在考前幾天做。第一回隨時可以做，用來知道起點 */
+export const MOCK_LEFT: Record<MockId, number> = { m1: Infinity, m2: 95, m3: 32 };
 
 export type MockQ =
   | { kind: 'quiz'; id: string; type: QuizType; x: QuizItem }
@@ -54,6 +56,13 @@ export function scaled(ok: number, total: number, guess = 0.25): Score {
   const p = (ok + 0.5) / (total + 1), half = 1.28 * Math.sqrt((p * (1 - p)) / (total + 1));
   const to60 = (x: number) => Math.round(Math.min(1, Math.max(0, (x - guess) / (1 - guess))) * 60);
   return { ok, total, lo: to60(p - half), mid: to60(p), hi: to60(p + half) };
+}
+
+/** 三科加總。各科的誤差互相獨立，所以用平方和開根號；把三個下限直接相加，範圍會寬得沒有意義 */
+export function sumScores(all: Score[]): Pick<Score, 'lo' | 'mid' | 'hi'> {
+  const mid = all.reduce((n, s) => n + s.mid, 0);
+  const side = (f: (s: Score) => number) => Math.round(Math.sqrt(all.reduce((n, s) => n + f(s) ** 2, 0)));
+  return { lo: Math.max(0, mid - side(s => s.mid - s.lo)), mid, hi: Math.min(180, mid + side(s => s.hi - s.mid)) };
 }
 
 /** 一回模擬考的三科分數。還沒做的那一科是 null */

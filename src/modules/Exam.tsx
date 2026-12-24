@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MOCKS, PARTS, PART_IDS, PASS_EACH, PASS_TOTAL, SUBJECT_ZH, isRight, questions, scores, weakest, type MockId, type MockQ, type PartId, type Score, type Subject } from '../core/mock.ts';
+import { MOCKS, PARTS, PART_IDS, PASS_EACH, PASS_TOTAL, SUBJECT_ZH, isRight, questions, scores, sumScores, weakest, type MockId, type MockQ, type PartId, type Score, type Subject } from '../core/mock.ts';
 import { LISTEN, QUIZ } from '../data/types.ts';
-import { finished, savePart, useMocks } from '../store/mock.ts';
-import { submit } from '../store/actions.ts';
+import { finishStation, submit } from '../store/actions.ts';
+import { finished, readDraft, saveDraft, savePart, useMocks, type Draft } from '../store/mock.ts';
 import { Mark, PageHead, Panel, lineVar } from '../ui/bits.tsx';
 import { JP } from '../ui/jp.tsx';
-import { draft, go } from '../ui/router.ts';
+import { ScoreBar } from '../ui/ScoreBar.tsx';
+import { go } from '../ui/router.ts';
 import { ListenCard, Script } from './Listen.tsx';
 import { Options, QuizStem } from './Quiz.tsx';
 import { Doc } from './Read.tsx';
@@ -64,9 +65,13 @@ function Board() {
 
 /** 作答中。每選一題就存草稿，切到別的 App 或重新整理都能接著做 */
 function Sitting({ id, part }: { id: MockId; part: PartId }) {
+  const [saved, setSaved] = useState<Draft | null | undefined>();
+  useEffect(() => { void readDraft(id, part).catch(() => null).then(setSaved); }, [id, part]);
+  if (saved === undefined) return <PageHead title={`${NAME[id]}　${PARTS[part].zh}`} line="gap" />;
+  return <Paper id={id} part={part} saved={saved} />;
+}
+function Paper({ id, part, saved }: { id: MockId; part: PartId; saved: Draft | null }) {
   const qs = useMemo(() => questions(id, part), [id, part]);
-  const key = `mock.${id}.${part}`;
-  const saved = useMemo(() => { try { return JSON.parse(draft.get(key) || 'null') as { picks: (number | null)[]; secs: number; at: number } | null; } catch { return null; } }, [key]);
   const [on, setOn] = useState(false);
   const [picks, setPicks] = useState<(number | null)[]>(() => saved?.picks ?? qs.map(() => null));
   const [at, setAt] = useState(saved?.at ?? 0);
@@ -82,20 +87,32 @@ function Sitting({ id, part }: { id: MockId; part: PartId }) {
     const t = setInterval(() => { if (document.visibilityState === 'visible') setSecs(s => s + 1); }, 1000);
     return () => clearInterval(t);
   }, [on]);
-  useEffect(() => { if (on) draft.set(key, JSON.stringify({ picks, secs, at })); }, [on, key, picks, at, secs]);
+  // 每選一題、每十秒、切到背景時各存一次
+  const now = useRef({ picks, secs, at });
+  now.current = { picks, secs, at };
+  const keep = () => { if (!sent.current) void saveDraft(id, part, now.current); };
+  const tick = Math.floor(secs / 10);
+  useEffect(() => { if (on) keep(); }, [on, picks, at, tick]);
+  useEffect(() => {
+    if (!on) return;
+    document.addEventListener('visibilitychange', keep);
+    return () => document.removeEventListener('visibilitychange', keep);
+  }, [on]);
   useEffect(() => { if (on) top.current?.scrollIntoView({ block: 'start' }); }, [on, at]);
 
   const hand = async () => {
     if (sent.current) return;
     sent.current = true;
     await savePart(id, part, { picks, secs, at: Date.now() });
-    // 錯的題目排進平常的複習；讀解題沿用讀解的補救卡
+    // 錯的題目排進平常的複習；讀解題沿用讀解的補救卡。做對的只留紀錄
     for (const [i, q] of qs.entries()) {
       const ok = isRight(q, picks[i]);
       const options = q.kind === 'read' ? q.p.questions[q.n].options : q.x.options;
-      if (!ok) await submit({ kind: q.kind, ref: q.id, grade: 0, ms: 0, from: q.kind, keep: true, ...(picks[i] != null ? { picked: options[picks[i]!].text } : {}) });
+      await submit({ kind: q.kind, ref: q.id, grade: ok ? 2 : 0, ms: 0, from: q.kind, ...(ok || picks[i] == null ? {} : { picked: options[picks[i]!].text }) });
     }
-    draft.set(key, '');
+    await saveDraft(id, part, null);
+    // 考過的這一段抵掉今天的同一站，不用做兩份
+    await finishStation(part === 'vocab' ? 'quiz' : part);
     go(`exam-${id}-result`);
   };
 
@@ -158,20 +175,6 @@ function Ask({ q, pick, onPick, onNext, last }: { q: MockQ; pick: number | null;
   );
 }
 
-/** 一科的分數：範圍畫成一條，19 分畫線 */
-export function ScoreBar({ s, zh, pass = PASS_EACH, max = 60 }: { s: Pick<Score, 'lo' | 'mid' | 'hi'> | null; zh: string; pass?: number; max?: number }) {
-  const at = (x: number) => `${(x / max) * 100}%`;
-  return (
-    <div>
-      <p className="flex items-baseline justify-between text-sm"><b>{zh}</b><span className="tabular-nums">{s ? <>約 <b className="text-lg">{s.lo}–{s.hi}</b>／{max}</> : '還沒有資料'}</span></p>
-      <div className="relative mt-1 h-3 rounded-full bg-ink/12" role="img" aria-label={s ? `${zh}：估計 ${s.lo} 到 ${s.hi} 分，滿分 ${max}，門檻 ${pass}` : `${zh}：還沒有資料`}>
-        {s && <span className={`absolute inset-y-0 rounded-full ${s.lo >= pass ? 'bg-ok' : s.hi >= pass ? 'bg-soso' : 'bg-no'}`} style={{ left: at(s.lo), width: `max(6px, ${((s.hi - s.lo) / max) * 100}%)` }} />}
-        <span className="absolute -inset-y-1 w-0.5 bg-ink" style={{ left: at(pass) }} />
-      </div>
-    </div>
-  );
-}
-
 function Review({ id }: { id: MockId }) {
   const all = useMocks();
   const [open, setOpen] = useState<PartId | null>(null);
@@ -180,7 +183,7 @@ function Review({ id }: { id: MockId }) {
   const s = scores(id, r);
   const weak = weakest(id, r);
   const todo = PART_IDS.filter(p => !r[p]);
-  const sum = (k: 'lo' | 'mid' | 'hi') => (Object.values(s) as (Score | null)[]).reduce((n, x) => n + (x?.[k] ?? 0), 0);
+  const sum = todo.length === 0 ? sumScores(Object.values(s) as Score[]) : null;
   return (
     <>
       <PageHead title={`${NAME[id]}的成績`} line="gap" back={{ hash: 'exam', zh: '回模擬考' }} />
@@ -189,7 +192,7 @@ function Review({ id }: { id: MockId }) {
           <h2 className="font-bold">換算成日檢分數，大概在哪</h2>
           <div className="mt-3 grid gap-4">
             {(Object.keys(SUBJECT_ZH) as Subject[]).map(k => <ScoreBar key={k} s={s[k]} zh={SUBJECT_ZH[k]} />)}
-            {todo.length === 0 && <ScoreBar zh="總分" pass={PASS_TOTAL} max={180} s={{ lo: sum('lo'), mid: sum('mid'), hi: sum('hi') }} />}
+            {sum && <ScoreBar zh="總分" pass={PASS_TOTAL} max={180} s={sum} />}
           </div>
           <p className="mt-3 text-sm text-sub">直線是及格門檻。題目只有正式考試的一半，所以寫成範圍：同樣的程度再考一次，十次有八次會落在裡面。正式計分用等化，官方不公布換算表，這裡是用答對率估的。</p>
           {todo.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{todo.map(p => <a key={p} href={`#exam-${id}-${p}`} className="btn btn-go">做{PARTS[p].zh}</a>)}</div>}

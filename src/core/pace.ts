@@ -48,5 +48,7 @@ export function comeback(days: DayRow[], today: number): Comeback | null {
   }
   return null;
 }
+/** 回來那兩天，十分鐘就算做完 */
+export const BACK_SECONDS = 600;
 /** 回來那天整輪最多幾張、放幾張新的 */
 export const BACK_LIMIT = { 1: { cards: 20, fresh: 0 }, 2: { cards: 30, fresh: 3 } } as const;

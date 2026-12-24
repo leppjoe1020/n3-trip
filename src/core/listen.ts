@@ -12,7 +12,7 @@ export function pickItems<T extends Item>(all: T[], rows: Map<string, CardRow>, 
   const used = new Set<string>();
   const rank = (x: T) => {
     const r = rows.get(x.id);
-    if (!r) return 1e6; // 沒做過
+    if (!r) return x.use === 'p' ? 1e6 : 1.5e6; // 沒做過。模擬考裡答對的，排在沒看過的題目後面
     return r.state.due <= today ? r.state.due - today : 2e6 + (r.state.last ?? 0);
   };
   const out: T[] = [];

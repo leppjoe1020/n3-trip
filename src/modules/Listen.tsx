@@ -21,7 +21,7 @@ export function Listen({ arg }: { arg: string }) {
   const one = listening.find(x => x.id === arg);
   const picked = useLiveQuery(async () => {
     const rows = new Map((await db.cards.where('kind').equals('listen').toArray()).map(r => [r.ref, r]));
-    return { ids: pickItems(listening, rows, await openMocks(), listenToday(dayIndex() + round), dayIndex()), done: rows.size };
+    return { ids: pickItems(listening, rows, await openMocks('listen'), listenToday(dayIndex() + round), dayIndex()), done: rows.size };
   }, [round]);
   // 作答會改到資料庫，但這一輪的題目不能跟著換
   const frozen = useRef<{ round: number; ids: ListenItem[]; done: number } | null>(null);

@@ -27,7 +27,7 @@ export function Quiz() {
   const [round, setRound] = useState(0);
   const picked = useLiveQuery(async () => {
     const rows = new Map((await db.cards.where('kind').equals('quiz').toArray()).map(r => [r.ref, r]));
-    return pickItems(quiz, rows, await openMocks(), quizToday(dayIndex() + round), dayIndex());
+    return pickItems(quiz, rows, await openMocks('vocab', 'read'), quizToday(dayIndex() + round), dayIndex());
   }, [round]);
   const frozen = useRef<{ round: number; items: QuizItem[] } | null>(null);
   if (picked && frozen.current?.round !== round) frozen.current = { round, items: picked };

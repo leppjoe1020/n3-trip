@@ -43,6 +43,9 @@ export interface Plan {
   /** 下一站是第幾份（從 1 開始）；全部做完時等於份數 */
   set: number;
   setsDone: number;
+  /** 今天一共幾份。中斷後回來的那兩天只有一份 */
+  sets: number;
+  back: boolean;
 }
 
 /**
@@ -76,7 +79,7 @@ export function plan(done: Partial<Record<Station, number>>, setsPerDay: number,
   );
   const next = stops.find(s => !s.done) ?? null;
   const setsDone = sets.filter((_, i) => stops.filter(s => s.set === i).every(s => s.done)).length;
-  return { stops, next, set: next ? next.set + 1 : setsPerDay, setsDone };
+  return { stops, next, set: next ? next.set + 1 : setsPerDay, setsDone, sets: setsPerDay, back: !!when.back };
 }
 
 /** YYYY-MM-DD → 日序 */

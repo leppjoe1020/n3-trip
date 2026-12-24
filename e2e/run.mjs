@@ -59,6 +59,26 @@ const table = (p, name) => p.evaluate(n => new Promise((res, rej) => {
   r.onsuccess = () => { const q = r.result.transaction(n).objectStore(n).getAll(); q.onsuccess = () => { r.result.close(); res(q.result); }; };
 }), name);
 
+/** 直接寫進資料庫，再重新整理：用來模擬「已經練了一陣子」 */
+const seed = async (p, rows) => {
+  await p.evaluate(x => new Promise((res, rej) => {
+    const r = indexedDB.open('n3trip');
+    r.onerror = () => rej(r.error);
+    r.onsuccess = () => {
+      const t = r.result.transaction(Object.keys(x), 'readwrite');
+      for (const [name, list] of Object.entries(x)) for (const row of list) t.objectStore(name).put(row);
+      t.oncomplete = () => { r.result.close(); res(); };
+      t.onerror = () => rej(t.error);
+    };
+  }), rows);
+  await p.reload();
+  await p.waitForSelector('main h1');
+};
+const todayOf = p => p.evaluate(() => { const d = new Date(Date.now() - 4 * 3_600_000); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000); });
+const dataOf = f => JSON.parse(readFileSync(`src/data/${f}.json`, 'utf8'));
+const dayRow = (day, newCards = 7) => ({ day, seconds: 900, done: { cards: 1 }, newCards, ok: 20, ng: 3 });
+const cardRow = (ref, due, interval, last) => ({ id: `ctx:${ref}`, kind: 'ctx', ref, state: { interval, ease: 2.3, reps: 3, lapses: 0, due, last }, priority: 0, status: 'active', addedAt: 0 });
+
 await test('鍵盤翻卡：空白鍵翻面、1–4 評分，按住或連按只算一次', {}, async ctx => {
   const p = await open(ctx, '#cards');
   await p.waitForSelector('text=點一下翻面');
@@ -345,6 +365,45 @@ await test('模擬考：計時、中途離開接著做、交卷後看得到範�
   await p.waitForSelector('text=沒有作答');
   await go(p, 'exam');
   await p.waitForSelector('a[href="#exam-m1-result"]');
+});
+
+await test('首頁：題目不夠時說不準；夠了就估得出範圍，還會說差在哪', PHONE, async ctx => {
+  const p = await open(ctx);
+  await p.waitForSelector('text=照這樣下去，七月會不會過？');
+  eq(await p.locator('#outlook + p').innerText(), '還說不準', '還沒做題');
+  const today = await todayOf(p);
+  let id = 0;
+  const log = (card, grade, from) => ({ id: ++id, at: (today - 3) * 86_400_000 + id, day: today - 3, card, grade, ms: 1, elapsed: 0, from });
+  await seed(p, {
+    days: Array.from({ length: 12 }, (_, i) => dayRow(today - i * 2, 4)),
+    logs: [
+      ...dataOf('quiz').filter(x => x.use === 'p').slice(0, 20).map(x => log(`quiz:${x.id}`, 2, 'quiz')),
+      ...dataOf('passages').filter(x => !x.use).slice(0, 8).flatMap(x => x.questions).map(q => log(`read:${q.id}`, 2, 'read')),
+      ...dataOf('listening').filter(x => x.use === 'p').slice(0, 16).map((x, i) => log(`listen:${x.id}`, i % 2 ? 2 : 0, 'listen')),
+    ],
+  });
+  await p.waitForSelector('text=考前估計總分');
+  ok(/機會/.test(await p.locator('#outlook + p').innerText()), '兩科強、一科弱：要有結論');
+  await p.waitForSelector('text=聽解最弱');
+  await p.waitForSelector('text=/最近 2[0-9] 天來了 12 天/');
+  await p.locator('summary', { hasText: '怎麼估的' }).tap();
+  await p.waitForSelector('text=不要看單一數字');
+});
+
+await test('中斷兩週後回來：先說進度還在，只排十分鐘、二十張還記得的卡', PHONE, async ctx => {
+  const p = await open(ctx);
+  const today = await todayOf(p);
+  const refs = ['b002', 'b003', 'b004', 'b005'].flatMap(b => JSON.parse(readFileSync(`src/data/batches/${b}.json`, 'utf8')).cards.map(c => c.id)).slice(0, 150);
+  await seed(p, { days: Array.from({ length: 20 }, (_, i) => dayRow(today - 15 - i)), cards: refs.map((r, i) => cardRow(r, today - 14 + (i % 14), 1 + (i % 25), today - 15)) });
+  await p.waitForSelector('text=歡迎回來');
+  await p.waitForSelector('text=停了 14 天，進度都還在');
+  await p.waitForSelector('text=來過 20 天');
+  eq(await p.locator('ol[aria-label="第 1 份的停靠站"] li').count(), 2, '今天只有兩站');
+  await p.getByRole('button', { name: '發車' }).tap();
+  await p.waitForSelector('text=點一下翻面');
+  eq(await inQueue(p), 20, '積了 150 張，今天只看 20 張');
+  await p.getByRole('button', { name: '先到這裡' }).tap();
+  await p.waitForSelector('text=/還有 1[0-9]+ 張積著，不急/');
 });
 
 await test('兩個分頁：這邊作答，那邊立刻更新', {}, async ctx => {

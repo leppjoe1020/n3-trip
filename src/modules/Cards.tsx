@@ -1,13 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { BACK_LIMIT, comeback, pace } from '../core/pace.ts';
-import { buildQueue } from '../core/queue.ts';
 import { dayOf, plan } from '../core/route.ts';
+import { session } from '../core/session.ts';
 import { newState, review, type Grade } from '../core/srs.ts';
 import { lamp } from '../core/weakness.ts';
 import { say, stop } from '../speech/speak.ts';
 import { finishStation, getSettings, submit, type Settings } from '../store/actions.ts';
 import { dayIndex, db, type CardKind, type CardRow } from '../store/db.ts';
+import { useComeback } from '../store/hooks.ts';
 import { freshIds, hasContent, totalNew, useLibrary, wordBook, type Library } from '../store/library.ts';
 import { NextStop, PageHead, Panel } from '../ui/bits.tsx';
 import { useBackCushion, useEdgeGuard } from '../ui/edge.ts';
@@ -21,7 +21,6 @@ const GRADES: { g: Grade; zh: string; color: string }[] = [
   { g: 2, zh: '記得', color: 'border-ok text-ok' },
   { g: 3, zh: '秒答', color: 'border-card text-card' },
 ];
-const SESSION = 40;
 
 async function startSession(lib: Library): Promise<{ ids: string[]; settings: Settings; pass: boolean }> {
   const today = dayIndex();
@@ -31,12 +30,7 @@ async function startSession(lib: Library): Promise<{ ids: string[]; settings: Se
   const fresh = freshIds(lib, weak, new Set(rows.map(r => r.id)));
   // 內容包被移除的卡沒有內容可看，先濾掉，才不會佔掉這一輪的名額
   const mine = rows.filter(r => hasContent(r, lib));
-  const back = comeback(days, today);
-  // 今天已經看過的也算進來，做完第一輪之後份量才不會變
-  const due = mine.filter(r => r.status === 'active' && r.state.interval > 0 && (r.state.due <= today || r.state.last === today)).length - (day?.newCards ?? 0);
-  const perDay = back ? BACK_LIMIT[back.nth].fresh : pace(fresh.length + (day?.newCards ?? 0), today, dayOf(settings.examDate), settings.setsPerDay, due).perDay;
-  const newLeft = Math.min(perDay - (day?.newCards ?? 0), Math.ceil(perDay / settings.setsPerDay));
-  const ids = buildQueue(mine, fresh, today, back ? perDay - (day?.newCards ?? 0) : newLeft, back ? BACK_LIMIT[back.nth].cards : SESSION, !!back || due > SESSION * 2);
+  const { ids, back } = session({ rows: mine, fresh, days, today, exam: dayOf(settings.examDate), setsPerDay: settings.setsPerDay });
   return { ids, settings, pass: !ids.length && plan(day?.done ?? {}, settings.setsPerDay, { today, back: !!back }).next?.station === 'cards' };
 }
 
@@ -225,8 +219,10 @@ function Flip({ id, lib, settings, onGrade, onOpen, onSkip, below }: { id: strin
 function Done({ seen, more }: { seen: { n: number; ng: number }; more: () => void }) {
   const today = dayIndex();
   const lib = useLibrary();
+  const back = useComeback();
   const stats = useLiveQuery(async () => {
-    const rows = await db.cards.toArray();
+    // 聽解和考題在自己的站排複習，不算在卡片裡
+    const rows = (await db.cards.toArray()).filter(r => hasContent(r, lib));
     return {
       tomorrow: rows.filter(r => r.status === 'active' && r.state.due === today + 1).length,
       priority: rows.filter(r => r.status === 'active' && r.priority === 1).length,
@@ -239,12 +235,14 @@ function Done({ seen, more }: { seen: { n: number; ng: number }; more: () => voi
       <PageHead title={seen.n ? `這一輪看了 ${seen.n} 張` : '現在沒有卡要複習'} line="card" sub={seen.ng ? `忘了 ${seen.ng} 張，明天會排在最前面。` : seen.n ? '這一輪沒有忘掉的卡。' : '到期的都看完了，直接往下一站。'} />
       {stats && (
         <Panel className="max-w-[36rem]">
-          <p>明天會有 <b>{stats.tomorrow}</b> 張到期，其中 <b>{stats.priority}</b> 張優先。</p>
+          {back && stats.due > 0
+            ? <p>還有 {stats.due} 張積著，不急。之後每天排一部分進來，先排還記得的，積完之前不放新的。</p>
+            : <p>明天會有 <b>{stats.tomorrow}</b> 張到期，其中 <b>{stats.priority}</b> 張優先。</p>}
           {stats.left === 0 && <p className="mt-2">新教材都學過一輪了，接下來靠複習和模擬。</p>}
           {stats.left > 0 && <p className="mt-2 text-sub">還有 {stats.left} 張沒學過，平均排到考前四週。每天只放一部分，複習量才做得完。</p>}
         </Panel>
       )}
-      <NextStop here="cards" onStay={more}>{stats && stats.due > 0 && <button type="button" className="btn" onClick={more}>還有 {stats.due} 張到期，再看一輪</button>}</NextStop>
+      <NextStop here="cards" onStay={more}>{stats && stats.due > 0 && <button type="button" className={`btn ${back ? 'btn-quiet' : ''}`} onClick={more}>{back ? '還有力氣，再看一輪' : `還有 ${stats.due} 張到期，再看一輪`}</button>}</NextStop>
     </>
   );
 }
