@@ -1,0 +1,45 @@
+# N3 獨旅線
+
+給自己用的日文學習網：先補 N4 的洞，再衝 N3，順便練出一個人在日本旅行用得到的聽說。手機優先，可安裝、可離線，進度只存在自己的瀏覽器。
+
+## 先跑起來
+
+需要 Node.js 22.18 以上。
+
+```bash
+npm ci
+npm run dev        # 開發，http://localhost:5173
+npm run check      # 型別、單元測試、內容檢查、讀音核對
+npm run build      # 正式版，輸出到 dist/
+npm run preview    # 在本機看正式版
+```
+
+部署看 [docs/DEPLOY.md](docs/DEPLOY.md)，擴充語料看 [docs/CORPUS.md](docs/CORPUS.md)，檢查紀錄看 [docs/AUDIT.md](docs/AUDIT.md)。
+
+## 檔案在哪
+
+| 位置 | 內容 |
+|---|---|
+| `src/data/seedData.ts` | 種子資料：60 張語境卡、20 個盲點、12 個關卡、24 句動漫對照 |
+| `src/data/batches/*.json` | 擴充批次，放進來就會自動打包 |
+| `src/data/types.ts` | 型別、文法標籤、助詞功能清單 |
+| `src/core/` | 純函式：排程、弱點、暖身選題、標記解析、羅馬字、翻譯機、評分、聽寫、跟讀、內容檢查 |
+| `src/store/` | IndexedDB。`actions.ts` 是唯一能寫進度的地方 |
+| `src/speech/` | 朗讀（四層備援）、錄音分析、語音辨識 |
+| `src/modules/` | 每一頁的畫面 |
+| `scripts/` | 內容工具：檢查、讀音、產生提示詞、收批次、音高、音檔 |
+| `e2e/run.mjs` | 用真的 Chrome 走完主要流程：`npm run build && npm run e2e` |
+
+## 句子怎麼寫
+
+所有日文句都是一行標記，假名、羅馬字、詞塊、聽寫空格全部由它推導，不另外存，所以不會有兩邊對不上的問題。
+
+```
+財布[さいふ]を^受詞/{落[お]としてしまった}んですが…^前言
+```
+
+`漢字[かな]` 是讀音，`/` 是詞塊分界，`{…}` 是重點句型，`^功能` 是助詞功能。
+
+## 出處
+
+備援音檔使用 HTS Voice "Mei"（名古屋工業大學 MMDAgent Project Team，CC BY 3.0）。拉丁字型 Barlow 採 SIL OFL 1.1。公開網站時請保留「我的」頁的出處。

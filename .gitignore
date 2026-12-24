@@ -1,0 +1,7 @@
+node_modules
+dist
+dist-single
+.cache
+drafts/*.fix.txt
+*.local
+.DS_Store

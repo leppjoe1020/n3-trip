@@ -1,0 +1,47 @@
+{
+  "name": "n3-trip",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:single": "vite build --mode single",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm run validate && npm run readings",
+    "validate": "node scripts/validate.ts",
+    "readings": "node scripts/readings.ts",
+    "next-batch": "node scripts/next-batch.ts",
+    "add-batch": "node scripts/add-batch.ts",
+    "prosody": "node scripts/dump.ts .cache/lines.json && python3 scripts/prosody.py .cache/lines.json src/data/prosody.json",
+    "audio": "node scripts/dump.ts .cache/lines.json && python3 scripts/make-audio.py .cache/lines.json",
+    "e2e": "node e2e/run.mjs"
+  },
+  "dependencies": {
+    "dexie": "^4.4.7",
+    "dexie-react-hooks": "^4.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "fake-indexeddb": "^6.2.9",
+    "kuromoji": "^0.1.2",
+    "playwright-core": "1.56",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  }
+}

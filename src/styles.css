@@ -1,0 +1,136 @@
+@import 'tailwindcss';
+
+/* ── 字型：站名牌的拉丁字用 Barlow，日文和中文用裝置內建黑體 ── */
+@font-face { font-family: Barlow; font-weight: 500; font-display: swap; src: url('./assets/barlow-latin-500.woff2') format('woff2'); unicode-range: U+20-7E, U+D7, U+2013-2026; }
+@font-face { font-family: Barlow; font-weight: 700; font-display: swap; src: url('./assets/barlow-latin-700.woff2') format('woff2'); unicode-range: U+20-7E, U+D7, U+2013-2026; }
+@font-face { font-family: Barlow; font-weight: 500; font-display: swap; src: url('./assets/barlow-latin-ext-500.woff2') format('woff2'); unicode-range: U+100-17F; }
+@font-face { font-family: Barlow; font-weight: 700; font-display: swap; src: url('./assets/barlow-latin-ext-700.woff2') format('woff2'); unicode-range: U+100-17F; }
+
+/* ── 顏色：白天的月台；深色是傍晚，站名牌仍然亮著 ── */
+:root {
+  color-scheme: light;
+  --ground: #f3f6f8;
+  --panel: #ffffff;
+  --ink: #122b3a;
+  --sub: #526671;
+  --rule: #d3dde3;
+  --lcd: #0e2636;
+  --lcd-ink: #eaf3f8;
+  --lcd-sub: #9db4c2;
+  --tactile: #ffc61a;
+  --key: rgb(255 198 26 / 0.5);
+  --sky: #cfe6f2;
+  --city: #b4cfdd;
+  --concrete: #dfe6ea;
+  --beam: #6f8794;
+  --window: #2b4555;
+  --gap: #d9441f;
+  --anime: #b82a73;
+  --trip: #087a69;
+  --card: #1169a3;
+  --studio: #6248a0;
+  --ok: #19783f;
+  --no: #c23125;
+  --soso: #946200;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --ground: #13212c; --panel: #1b2d3a; --ink: #e9f1f5; --sub: #a3b7c3; --rule: #30475686; --lcd: #0a1821; --key: rgb(255 198 26 / 0.34);
+    --sky: #23405a; --city: #1a3044; --concrete: #2a3d4a; --beam: #58707e; --window: #ffe3a3;
+    --gap: #ff8a66; --anime: #f58abf; --trip: #4fcdb6; --card: #6bbcf0; --studio: #b9a2ee; --ok: #5fd08d; --no: #ff8a7d; --soso: #f0bd4a;
+  }
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ground: #13212c; --panel: #1b2d3a; --ink: #e9f1f5; --sub: #a3b7c3; --rule: #30475686; --lcd: #0a1821; --key: rgb(255 198 26 / 0.34);
+  --sky: #23405a; --city: #1a3044; --concrete: #2a3d4a; --beam: #58707e; --window: #ffe3a3;
+  --gap: #ff8a66; --anime: #f58abf; --trip: #4fcdb6; --card: #6bbcf0; --studio: #b9a2ee; --ok: #5fd08d; --no: #ff8a7d; --soso: #f0bd4a;
+}
+
+/* 亮著的站名牌：深色模式也維持白底，所以把裡面的顏色換回白天那組 */
+.lit {
+  --panel: #ffffff; --ink: #122b3a; --sub: #526671; --rule: #d3dde3; --key: rgb(255 198 26 / 0.5);
+  --gap: #d9441f; --anime: #b82a73; --trip: #087a69; --card: #1169a3; --studio: #6248a0; --ok: #19783f; --no: #c23125; --soso: #946200;
+}
+
+@theme inline {
+  --font-sans: Barlow, 'PingFang TC', 'Noto Sans TC', 'Noto Sans CJK TC', 'Microsoft JhengHei', system-ui, sans-serif;
+  --font-ja: Barlow, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Noto Sans JP', 'Noto Sans CJK JP', Meiryo, sans-serif;
+  --color-ground: var(--ground);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-sub: var(--sub);
+  --color-rule: var(--rule);
+  --color-lcd: var(--lcd);
+  --color-lcd-ink: var(--lcd-ink);
+  --color-lcd-sub: var(--lcd-sub);
+  --color-tactile: var(--tactile);
+  --color-gap: var(--gap);
+  --color-anime: var(--anime);
+  --color-trip: var(--trip);
+  --color-card: var(--card);
+  --color-studio: var(--studio);
+  --color-ok: var(--ok);
+  --color-no: var(--no);
+  --color-soso: var(--soso);
+  --color-line: var(--line, var(--card));
+  --radius-sign: 5px;
+}
+
+@layer base {
+  html { background: var(--ground); -webkit-text-size-adjust: 100%; scroll-padding-top: 5rem; }
+  body { background: var(--ground); color: var(--ink); font-family: var(--font-sans); line-height: 1.65; margin: 0; overflow-wrap: anywhere; }
+  :lang(ja) { font-family: var(--font-ja); line-break: strict; }
+  button, [role='button'], summary, label { cursor: pointer; }
+  button:disabled { cursor: default; }
+  :focus-visible { outline: 3px solid var(--tactile); outline-offset: 2px; box-shadow: 0 0 0 2px var(--ink); }
+  h1:focus-visible { outline: none; box-shadow: none; } /* 換頁時由程式聚焦，只給螢幕報讀器用 */
+  h1, h2, h3 { text-wrap: balance; }
+  rt { font-size: 0.5em; font-weight: 500; color: var(--sub); user-select: none; }
+  ruby { ruby-align: center; }
+  input, textarea, select { font: inherit; color: inherit; }
+}
+
+@layer components {
+  /* 日文句子：有讀音時行距固定，切換標註不會跳動 */
+  .jp { line-height: 2.05; word-break: keep-all; }
+  .jp .chunk { display: inline-block; max-width: 100%; }
+  .jp-romaji { line-height: 1.5; }
+  .jp-romaji .chunk { margin: 0.1em 0.45em 0.3em 0; vertical-align: top; }
+  .jp-romaji .chunk > .ro { display: block; font: 500 0.62em/1.3 Barlow, sans-serif; color: var(--sub); }
+  .key { background: linear-gradient(transparent 62%, var(--key) 62%, var(--key) 94%, transparent 94%); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 44px; padding: 0.5rem 1.1rem; border-radius: var(--radius-sign); font-weight: 700; line-height: 1.3; border: 2px solid var(--ink); background: var(--panel); color: var(--ink); touch-action: manipulation; }
+  .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 8%, var(--panel)); }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.45; }
+  .btn-go { background: var(--ink); color: var(--panel); }
+  .btn-go:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 86%, var(--panel)); }
+  .btn-quiet { border-color: transparent; background: transparent; padding-inline: 0.6rem; }
+  .btn-sm { min-height: 40px; padding: 0.25rem 0.8rem; font-size: 0.9rem; border-width: 1.5px; }
+  .btn-quiet.btn-sm { padding-inline: 0.5rem; }
+
+  .field { width: 100%; min-height: 48px; padding: 0.6rem 0.85rem; border: 2px solid var(--ink); border-radius: var(--radius-sign); background: var(--panel); font-size: 1.05rem; }
+  .field::placeholder { color: var(--sub); opacity: 1; }
+
+  /* 導盲磚：月台邊緣。全站只用在首頁和結束畫面 */
+  .tactile { height: 26px; background-color: var(--tactile); background-image: radial-gradient(circle at 50% 42%, #ffdf7a 0 3.2px, #d99c00 3.8px 4.6px, transparent 5px); background-size: 26px 26px; background-position: 0 0; }
+
+  .segment { display: inline-flex; border: 1.5px solid currentColor; border-radius: var(--radius-sign); overflow: hidden; }
+  .segment > button { min-width: 40px; min-height: 40px; padding: 0 0.7rem; font-size: 0.85rem; font-weight: 500; white-space: nowrap; }
+  .segment > button + button { border-left: 1.5px solid currentColor; }
+  .segment > button[aria-pressed='true'] { font-weight: 700; }
+}
+
+/* ── 動作：只回應使用者的操作 ── */
+@keyframes stamp { 0% { transform: rotate(-9deg) scale(1.9); opacity: 0; } 55% { transform: rotate(-9deg) scale(0.93); opacity: 1; } 100% { transform: rotate(-9deg) scale(1); } }
+@keyframes arrive { from { transform: translateX(110%); } to { transform: none; } }
+@keyframes flip { from { transform: rotateX(-72deg); opacity: 0.2; } to { transform: none; } }
+@keyframes rise { from { transform: translateY(10px); opacity: 0; } to { transform: none; } }
+.a-stamp { animation: stamp 0.42s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.a-flip { animation: flip 0.22s ease-out both; transform-origin: 50% 0; }
+.a-rise { animation: rise 0.18s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

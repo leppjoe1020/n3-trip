@@ -1,0 +1,42 @@
+name: 補音高與音檔
+
+# 加了新的內容批次之後，到 Actions 頁按 Run workflow。
+# 會替新句子算音高、合成備援音檔，存回 repo，再重新部署。自己的電腦不用裝 Python。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  content:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: npm ci
+      - run: pip install pyopenjtalk-plus==0.4.1.post11
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # 讀音和資料不同的句子會列在紀錄裡；那些句子不寫音高，要人工確認
+      - run: npm run prosody && npm run audio
+      - name: 存回 repo 並重新部署
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/data/prosody.json src/data/audio-index.json scripts/audio.lock.json public/audio
+          if git diff --cached --quiet; then
+            echo "沒有新句子"
+          else
+            git commit -m "補上音高與音檔"
+            git push
+            gh workflow run deploy.yml
+          fi

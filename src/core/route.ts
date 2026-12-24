@@ -1,0 +1,65 @@
+// 今天的路線：一份 15 分鐘，每份停幾站。純函式。
+import type { Station } from '../store/db.ts';
+
+export const SETS: Station[][] = [
+  ['warmup', 'cards', 'shadow', 'trip'],
+  ['cards', 'dictation', 'anime'],
+  ['cards', 'shadow', 'trip'],
+  ['cards', 'dictation', 'anime'],
+];
+
+export interface StopInfo {
+  zh: string;
+  /** 站名牌：這一站的日文 */
+  kanji: string;
+  kana: string;
+  romaji: string;
+  /** 站名牌上看得到的一行說明 */
+  what: string;
+  hash: string;
+  line: 'gap' | 'card' | 'studio' | 'trip' | 'anime';
+}
+export const STOPS: Record<Station, StopInfo> = {
+  warmup: { zh: '暖身', kanji: '準備運動', kana: 'じゅんびうんどう', romaji: 'junbi undō', what: '10 題，約 3 分鐘', hash: 'warmup', line: 'gap' },
+  cards: { zh: '卡片', kanji: '復習', kana: 'ふくしゅう', romaji: 'fukushū', what: '到期的卡和今天的新卡，約 6 分鐘', hash: 'cards', line: 'card' },
+  shadow: { zh: '跟讀', kanji: '音読', kana: 'おんどく', romaji: 'ondoku', what: '跟著唸 3 句，約 3 分鐘', hash: 'studio-shadow', line: 'studio' },
+  trip: { zh: '獨旅現場', kanji: '一人旅', kana: 'ひとりたび', romaji: 'hitoritabi', what: '闖一關，約 3 分鐘', hash: 'trip', line: 'trip' },
+  dictation: { zh: '聽寫', kanji: '書き取り', kana: 'かきとり', romaji: 'kakitori', what: '聽 5 句填空，約 5 分鐘', hash: 'studio-dictation', line: 'studio' },
+  anime: { zh: '翻譯機', kanji: '言い換え', kana: 'いいかえ', romaji: 'iikae', what: '換 3 句台詞，約 3 分鐘', hash: 'anime', line: 'anime' },
+};
+export const TERMINAL: StopInfo = { zh: '今天到站', kanji: '終点', kana: 'しゅうてん', romaji: 'shūten', what: '今天的份都做完了', hash: 'trip', line: 'card' };
+
+export interface Stop {
+  set: number;
+  station: Station;
+  done: boolean;
+}
+export interface Plan {
+  stops: Stop[];
+  next: Stop | null;
+  /** 下一站是第幾份（從 1 開始）；全部做完時等於份數 */
+  set: number;
+  setsDone: number;
+}
+
+/** 完成數依序抵掉各份的站，所以先做哪一站都算數 */
+export function plan(done: Partial<Record<Station, number>>, setsPerDay: number): Plan {
+  const left: Partial<Record<Station, number>> = { ...done };
+  const sets = SETS.slice(0, setsPerDay);
+  const stops = sets.flatMap((list, set) =>
+    list.map((station): Stop => {
+      const has = (left[station] ?? 0) > 0;
+      if (has) left[station]!--;
+      return { set, station, done: has };
+    }),
+  );
+  const next = stops.find(s => !s.done) ?? null;
+  const setsDone = sets.filter((_, i) => stops.filter(s => s.set === i).every(s => s.done)).length;
+  return { stops, next, set: next ? next.set + 1 : setsPerDay, setsDone };
+}
+
+/** 距離某一天還有幾天。today 是日序 */
+export const daysUntil = (date: string, today: number) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return Math.floor(Date.UTC(y, m - 1, d) / 86_400_000) - today;
+};

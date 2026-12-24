@@ -1,0 +1,54 @@
+// 執行時的內容庫：內建資料＋使用者匯入的內容包，附上各種索引。
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useMemo } from 'react';
+import { knownSentences, readingIndex, type ReadingIndex } from '../core/split.ts';
+import { allLines, animeLines, blindSpots, builtinCards } from '../data/content.ts';
+import type { BlindSpot, ContextCard, DrillQuestion, Line, Markup } from '../data/types.ts';
+import { db, type CardRow, type PackRow } from './db.ts';
+
+export interface Library {
+  cards: ContextCard[];
+  card: Map<string, ContextCard>;
+  drill: Map<string, { spot: BlindSpot; q: DrillQuestion }>;
+  lines: (Line & { id: string })[];
+  line: Map<string, Line>;
+  readings: ReadingIndex;
+  known: Map<string, Markup>;
+}
+
+const drill = new Map(blindSpots.flatMap(spot => spot.drills.map(q => [q.id, { spot, q }] as const)));
+
+export function buildLibrary(extra: ContextCard[]): Library {
+  const have = new Set(builtinCards.map(c => c.id));
+  const fresh = extra.filter(c => !have.has(c.id));
+  const cards = [...builtinCards, ...fresh];
+  const lines = allLines(fresh);
+  return {
+    cards, drill, lines,
+    card: new Map(cards.map(c => [c.id, c])),
+    line: new Map(lines.map(l => [l.id, l])),
+    readings: readingIndex(lines),
+    known: knownSentences(lines),
+  };
+}
+
+let first: PackRow[] = [];
+/** 畫面出來之前先讀好匯入的內容包，第一輪卡片才不會漏掉它們 */
+export const loadPacks = async () => { first = await db.packs.toArray().catch(() => []); };
+
+// 好幾個元件會同時要內容庫，同一批內容包只建一次索引
+let memo: { packs: PackRow[]; lib: Library } | null = null;
+const libraryOf = (packs: PackRow[]): Library => {
+  if (memo && memo.packs.length === packs.length && memo.packs.every((p, i) => p.id === packs[i].id && p.at === packs[i].at)) return memo.lib;
+  memo = { packs, lib: buildLibrary(packs.flatMap(p => p.data.cards)) };
+  return memo.lib;
+};
+
+export function useLibrary(): Library {
+  const packs = useLiveQuery(() => db.packs.toArray(), [], first);
+  return useMemo(() => libraryOf(packs), [packs]);
+}
+
+/** 卡片的內容還在不在（內容包可能被移除） */
+export const hasContent = (r: Pick<CardRow, 'kind' | 'ref'>, lib: Library): boolean =>
+  r.kind === 'ctx' ? lib.card.has(r.ref) : r.kind === 'drill' ? lib.drill.has(r.ref) : r.kind === 'line' ? lib.line.has(r.ref) : animeLines.some(a => a.id === r.ref);

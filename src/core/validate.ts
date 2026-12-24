@@ -1,0 +1,192 @@
+// 內容檢查。命令列（npm run validate）、單元測試、App 內匯入都用同一份規則。
+import { ROLES, TAGS, type CardBatch, type ContextCard, type SeedData, type Markup } from '../data/types.ts';
+import { align, missingReading, parse, plain, romaji, toHira } from './ruby.ts';
+import { diff } from './text.ts';
+import { TAG_TRACE, showsTag } from './trace.ts';
+
+export interface Issue {
+  level: 'error' | 'warn';
+  where: string;
+  msg: string;
+}
+
+const CARD_KEYS = [
+  'id', 'group', 'kanji', 'kana', 'romaji', 'meaning_zh', 'textbook_example', 'anime_casual_example', 'solo_travel_example',
+  'grammar_tag', 'jlpt_level', 'common_trap',
+] as const;
+const EXAMPLES = ['textbook_example', 'anime_casual_example', 'solo_travel_example'] as const;
+const PLACEHOLDER = /TODO|TBD|待補|xxx|lorem|（略）|\(略\)|^[\s.…。、-]*略?[\s.…。、-]*$/i;
+/** 只在簡體出現、繁體和日文都不用的字 */
+const SIMPLIFIED = /[们这说时对边发书车马门问见开关买卖东为过还让请谢电话语读听觉务员钱铁长张应该试记词译错样从现场网页点击认识钟头给别]/gu;
+
+const looseRomaji = (s: string) => s.toLowerCase().normalize('NFC').replace(/[\s'’\-]/g, '');
+
+export class Report {
+  issues: Issue[] = [];
+  error(where: string, msg: string) { this.issues.push({ level: 'error', where, msg }); }
+  warn(where: string, msg: string) { this.issues.push({ level: 'warn', where, msg }); }
+  get errors() { return this.issues.filter(i => i.level === 'error'); }
+  get warnings() { return this.issues.filter(i => i.level === 'warn'); }
+}
+
+const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+
+/** 一句標記：每個漢字都有讀音、讀音只含假名、助詞功能名稱正確、括號成對 */
+export function checkMarkup(src: unknown, where: string, r: Report, needKey = false): src is Markup {
+  if (!isText(src)) { r.error(where, '沒有日文句子'); return false; }
+  if (PLACEHOLDER.test(src)) r.error(where, `像是占位文字：${src}`);
+  for (const [a, b] of ['[]', '{}']) if (src.split(a).length !== src.split(b).length) r.error(where, `${a} ${b} 沒有成對`);
+  const miss = missingReading(src);
+  if (miss.length) r.error(where, `缺讀音：${miss.join('、')}`);
+  const chunks = parse(src);
+  for (const c of chunks) {
+    if (c.role && !(ROLES as readonly string[]).includes(c.role)) r.error(where, `沒有「${c.role}」這種助詞功能`);
+    for (const t of c.toks) if (t.r !== undefined && !/^[ぁ-ゖァ-ヶー]+$/.test(t.r)) r.error(where, `讀音只能寫假名：${t.t}[${t.r}]`);
+  }
+  if (/[\^{}[\]]/.test(plain(src))) r.error(where, '標記寫法有誤，解析後還留著符號');
+  if (needKey && !chunks.some(c => c.key)) r.error(where, '沒有用 {…} 標出重點');
+  return true;
+}
+
+function checkZh(v: unknown, where: string, r: Report) {
+  if (!isText(v)) return r.error(where, '沒有中文說明');
+  if (PLACEHOLDER.test(v)) r.error(where, `像是占位文字：${v}`);
+  const bad = v.match(SIMPLIFIED);
+  if (bad) r.error(where, `有簡體字：${[...new Set(bad)].join('')}`);
+}
+
+/** 標題字裡的漢字 → 讀音。来る 的讀音會隨活用改變，不比 */
+const headTokens = (c: ContextCard) => {
+  const m = align(c.kanji, c.kana);
+  return m === null ? null : parse(m).flatMap(x => x.toks).filter(t => t.r !== undefined && t.t !== '来');
+};
+
+export function checkCard(x: unknown, r: Report, at = '?') {
+  const c = x as ContextCard;
+  const id = isText(c?.id) ? c.id : at;
+  if (typeof x !== 'object' || x === null) return r.error(at, '不是物件');
+  for (const k of CARD_KEYS) if (c[k] === undefined || c[k] === null || (c[k] as unknown) === '') r.error(id, `缺欄位 ${k}`);
+  for (const k of Object.keys(c)) if (!(CARD_KEYS as readonly string[]).includes(k)) r.warn(id, `多了欄位 ${k}，不會用到`);
+  if (r.errors.some(e => e.where === id && e.msg.startsWith('缺欄位'))) return;
+
+  if (!/^[a-z0-9-]+$/i.test(c.id)) r.error(id, 'id 只能用英數字和 -');
+  if (!['verb', 'keigo', 'kanji'].includes(c.group)) r.error(id, `group 不能是 ${c.group}`);
+  if (!['N5', 'N4', 'N3'].includes(c.jlpt_level)) r.error(id, `jlpt_level 不能是 ${c.jlpt_level}`);
+  if (!(c.grammar_tag in TAGS)) r.error(id, `沒有 ${c.grammar_tag} 這個 grammar_tag`);
+  if (!/^[ぁ-ゖァ-ヶー〜]+$/.test(c.kana)) r.error(id, `kana 只能寫假名：${c.kana}`);
+
+  // 假名與漢字一致：送假名對得上，羅馬字等於假名推導的結果
+  const head = align(c.kanji, c.kana);
+  if (head === null) r.error(id, `漢字和假名對不上：${c.kanji}／${c.kana}`);
+  else if (looseRomaji(romaji(head)) !== looseRomaji(c.romaji)) r.error(id, `羅馬字應為 ${romaji(head)}，寫成 ${c.romaji}`);
+
+  checkZh(c.meaning_zh, `${id}.meaning_zh`, r);
+  checkZh(c.common_trap, `${id}.common_trap`, r);
+  if (TAG_TRACE[c.grammar_tag] && EXAMPLES.filter(k => isText(c[k]?.jp) && showsTag(c.grammar_tag, plain(c[k].jp))).length < 2) r.warn(id, `例句看不太出「${TAGS[c.grammar_tag].zh}」，標籤可能掛錯`);
+  const heads = headTokens(c) ?? [];
+  const kanaHead = heads.length ? null : toHira(c.kanji).replace(/[るうくすつぬぶむぐい]$/, '');
+  for (const k of EXAMPLES) {
+    const e = c[k];
+    if (!checkMarkup(e?.jp, `${id}.${k}`, r, true)) continue;
+    checkZh(e.zh, `${id}.${k}.zh`, r);
+    const toks = parse(e.jp).flatMap(x2 => x2.toks);
+    if (kanaHead !== null) {
+      if (!toHira(plain(e.jp)).includes(kanaHead)) r.error(`${id}.${k}`, `例句裡沒有 ${c.kanji}`);
+      continue;
+    }
+    for (const h of heads) {
+      const same = toks.filter(t => t.t === h.t);
+      if (same.length && !same.some(t => t.r === h.r)) r.error(`${id}.${k}`, `「${h.t}」標成 ${same[0].r}，和卡片的 ${h.r} 不一致`);
+      if (!same.length && !plain(e.jp).includes(h.t)) r.error(`${id}.${k}`, `例句裡沒有「${h.t}」`);
+    }
+  }
+}
+
+export function checkBatch(x: unknown, existing: ContextCard[] = []): Report {
+  const r = new Report();
+  const b = x as CardBatch;
+  if (typeof x !== 'object' || x === null || !Array.isArray(b.cards)) { r.error('檔案', '格式不對：要有 schema、batch、cards 三個欄位'); return r; }
+  if (b.schema !== 2) r.error('檔案', `schema 要是 2，現在是 ${b.schema}`);
+  if (!isText(b.batch) || !/^[a-z0-9-]+$/i.test(b.batch)) r.error('檔案', 'batch 要是英數字和 - 組成的名稱');
+  if (!b.cards.length) r.error('檔案', 'cards 是空的');
+  const heads = new Map(existing.map(c => [`${c.kanji}／${c.kana}`, c.id]));
+  const ids = new Set(existing.map(c => c.id));
+  b.cards.forEach((c, i) => {
+    checkCard(c, r, `第 ${i + 1} 筆`);
+    if (!isText(c?.id)) return;
+    if (ids.has(c.id)) r.error(c.id, 'id 重複');
+    const k = `${c.kanji}／${c.kana}`;
+    if (heads.has(k)) r.warn(c.id, `${c.kanji} 已經收錄在 ${heads.get(k)}`);
+    ids.add(c.id);
+    heads.set(k, c.id);
+  });
+  return r;
+}
+
+/** 種子資料的完整檢查 */
+export function checkSeed(s: SeedData): Report {
+  const r = checkBatch({ schema: 2, batch: 'seed', cards: s.cards });
+  const ids = new Set<string>();
+  const unique = (id: string) => (ids.has(id) ? r.error(id, 'id 重複') : void ids.add(id));
+
+  for (const b of s.blindSpots) {
+    unique(b.id);
+    if (!(b.tag in TAGS)) r.error(b.id, `沒有 ${b.tag} 這個標籤`);
+    checkZh(b.why_zh, `${b.id}.why_zh`, r);
+    checkZh(b.rule_zh, `${b.id}.rule_zh`, r);
+    if (b.contrast.length < 2) r.error(b.id, '至少要有兩句對照');
+    b.contrast.forEach((l, i) => { checkMarkup(l.jp, `${b.id}.contrast${i}`, r); checkZh(l.zh, `${b.id}.contrast${i}.zh`, r); checkZh(l.note, `${b.id}.contrast${i}.note`, r); });
+    if (b.drills.map(q => q.level).join() !== '1,2,3') r.error(b.id, '三題要依序是 1、2、3 級');
+    for (const q of b.drills) {
+      unique(q.id);
+      checkZh(q.zh, `${q.id}.zh`, r);
+      const right = q.options.filter(o => o.ok);
+      if (right.length !== 1) { r.error(q.id, `正確答案要剛好一個，現在有 ${right.length} 個`); continue; }
+      if (new Set(q.options.map(o => o.text)).size !== q.options.length) r.error(q.id, '選項重複');
+      if (q.options.length !== 3) r.error(q.id, '要有三個選項');
+      for (const o of q.options) checkZh(o.why, `${q.id} ${o.text}`, r);
+      if (/（\s*）|_{2,}/.test(q.jp) && q.jp.split('（　）').length !== 2) r.error(q.id, '空格要寫成（　），而且只能有一個');
+      checkMarkup(q.jp.replace('（　）', right[0].text), q.id, r);
+    }
+  }
+  for (const t of Object.keys(TAGS).slice(0, 20)) if (s.blindSpots.filter(b => b.tag === t).length !== 1) r.error(t, '每個盲點標籤要剛好對應一個盲點');
+
+  for (const m of s.missions) {
+    unique(m.id);
+    const a = align(m.kanji, m.kana);
+    if (a === null) r.error(m.id, `站名漢字和假名對不上：${m.kanji}／${m.kana}`);
+    else if (looseRomaji(romaji(a)) !== looseRomaji(m.romaji)) r.error(m.id, `站名羅馬字應為 ${romaji(a)}`);
+    if (m.turns.length !== 3) r.error(m.id, '要有三段對話');
+    checkMarkup(m.ending.jp, `${m.id}.ending`, r);
+    m.turns.forEach((t, i) => {
+      const w = `${m.id}.${i}`;
+      checkMarkup(t.npc.jp, `${w}.npc`, r);
+      checkZh(t.npc.zh, `${w}.npc.zh`, r);
+      checkZh(t.task_zh, `${w}.task`, r);
+      if (!t.hints.length) r.error(w, '沒有關鍵字提示');
+      t.hints.forEach((h, j) => { checkMarkup(h.jp, `${w}.hint${j}`, r); checkZh(h.zh, `${w}.hint${j}.zh`, r); });
+      const natural = t.options.filter(o => o.verdict === 'natural');
+      if (natural.length !== 1) { r.error(w, '「自然」的說法要剛好一個'); return; }
+      if (t.options.length !== 3) r.error(w, '要有三個選項');
+      for (const [j, o] of t.options.entries()) {
+        checkMarkup(o.jp, `${w}.${j}`, r);
+        checkZh(o.zh, `${w}.${j}.zh`, r);
+        checkZh(o.why, `${w}.${j}.why`, r);
+        if (o.tag && !(o.tag in TAGS)) r.error(`${w}.${j}`, `沒有 ${o.tag} 這個標籤`);
+        if (o.verdict !== 'natural' && !o.reply) r.error(`${w}.${j}`, '不自然的說法要寫對方的反應');
+        if (o.reply) checkMarkup(o.reply.jp, `${w}.${j}.reply`, r);
+      }
+      // 評分關鍵字：自然的說法自己要能拿滿分
+      const said = diff(plain(natural[0].jp), natural[0].jp).mine.map(u => u.k).join('');
+      for (const g of t.must) if (!g.some(k => plain(natural[0].jp).includes(k) || said.includes(toHira(k)))) r.error(w, `「自然」的說法裡沒有關鍵字 ${g.join('／')}`);
+    });
+  }
+
+  for (const a of s.animeLines) {
+    unique(a.id);
+    for (const k of ['anime', 'textbook', 'travel'] as const) checkMarkup(a[k].jp, `${a.id}.${k}`, r);
+    if (!(a.anime.level <= a.textbook.level && a.textbook.level <= a.travel.level)) r.error(a.id, '禮貌程度要由低到高');
+    checkZh(a.note_zh, `${a.id}.note`, r);
+  }
+  return r;
+}

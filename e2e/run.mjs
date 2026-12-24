@@ -1,0 +1,391 @@
+// 在真的 Chrome 裡把主要流程走一遍。先 npm run build，再 npm run e2e
+// 需要本機裝有 Chrome；路徑不同時用 CHROME=/path/to/chrome 指定
+import { chromium } from 'playwright-core';
+import { readFileSync, readdirSync } from 'node:fs';
+import { preview } from 'vite';
+
+const server = await preview({ preview: { port: 4199, strictPort: true }, logLevel: 'error' });
+const URL_ = `http://localhost:4199${server.config.base}`;
+const browser = await chromium.launch({
+  ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' }),
+  args: ['--no-sandbox', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+});
+/** 正式版應該有幾張卡：種子 60 張，加上每個批次檔裡的 */
+const CARDS = 60 + readdirSync('src/data/batches').filter(f => f.endsWith('.json')).reduce((n, f) => n + JSON.parse(readFileSync(`src/data/batches/${f}`, 'utf8')).cards.length, 0);
+let failed = 0;
+const only = process.argv[2];
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+async function test(name, opts, fn) {
+  if (only && !name.includes(only)) return;
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 850 }, locale: 'zh-TW', timezoneId: 'Asia/Taipei', permissions: ['microphone'], ...opts });
+  const errors = [];
+  ctx.on('page', p => {
+    p.on('pageerror', e => errors.push(e.message));
+    p.on('console', m => { if (m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  });
+  const t0 = Date.now();
+  try {
+    let timer;
+    await Promise.race([fn(ctx), new Promise((_, no) => { timer = setTimeout(() => no(new Error('超過 90 秒沒跑完')), 90_000); })]);
+    clearTimeout(timer);
+    if (errors.length) throw new Error(`瀏覽器回報錯誤：${errors.join('｜')}`);
+    console.log(`通過  ${name}（${((Date.now() - t0) / 1000).toFixed(1)} 秒）`);
+  } catch (e) {
+    failed++;
+    console.log(`失敗  ${name}\n      ${String(e.message).split('\n').slice(0, 6).join('\n      ')}`);
+  }
+  await ctx.close();
+}
+const ok = (v, msg) => { if (!v) throw new Error(msg); };
+const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}：預期 ${JSON.stringify(b)}，實際 ${JSON.stringify(a)}`);
+const open = async (ctx, hash = '') => { const p = await ctx.newPage(); p.setDefaultTimeout(9000); await p.goto(URL_ + hash); await p.waitForSelector('main h1'); return p; };
+const go = (p, hash) => p.evaluate(h => { location.hash = h; }, hash);
+/** 直接讀資料庫，確認畫面背後真的有存 */
+const table = (p, name) => p.evaluate(n => new Promise((res, rej) => {
+  const r = indexedDB.open('n3trip');
+  r.onerror = () => rej(r.error);
+  r.onsuccess = () => { const q = r.result.transaction(n).objectStore(n).getAll(); q.onsuccess = () => { r.result.close(); res(q.result); }; };
+}), name);
+
+await test('鍵盤翻卡：空白鍵翻面、1–4 評分，按住或連按只算一次', {}, async ctx => {
+  const p = await open(ctx, '#cards');
+  await p.waitForSelector('text=點一下翻面');
+  await p.keyboard.press('3'); // 還沒翻面，評分鍵不能生效
+  await p.keyboard.press(' ');
+  await p.waitForSelector('[aria-label="評分"]');
+  await p.keyboard.press('1');
+  await p.keyboard.press('1');
+  await p.keyboard.press('3');
+  await p.waitForSelector('text=點一下翻面');
+  await p.waitForTimeout(300);
+  let cards = await table(p, 'cards');
+  eq(cards.length, 1, '卡片數');
+  eq([cards[0].priority, cards[0].state.interval], [1, 1], '忘了的卡：優先、明天');
+  await p.keyboard.down(' ');
+  for (let i = 0; i < 5; i++) await p.keyboard.down(' '); // 按住會連發
+  await p.keyboard.up(' ');
+  await p.locator('[aria-label="評分"] button').nth(3).click();
+  await p.waitForTimeout(300);
+  cards = await table(p, 'cards');
+  eq(cards.length, 2, '第二張也存了');
+  eq((await table(p, 'logs')).map(l => l.grade), [0, 3], '紀錄');
+});
+
+await test('手機滑動：往右記得、往左忘了，滑不夠會彈回來', PHONE, async ctx => {
+  const p = await open(ctx, '#cards');
+  const cdp = await ctx.newCDPSession(p);
+  const swipe = async dx => {
+    const box = await p.locator('article').boundingBox();
+    const x = box.x + box.width / 2, y = box.y + 60;
+    const at = d => [{ x: x + d, y }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+    for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at((dx * i) / 8) }); await p.waitForTimeout(12); }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await p.waitForTimeout(450);
+  };
+  const flip = async () => { await p.locator('article button', { hasText: '點一下翻面' }).tap(); await p.waitForSelector('[aria-label="評分"]'); };
+  await flip();
+  await swipe(40);
+  eq((await table(p, 'logs')).length, 0, '滑 40px 不算');
+  await swipe(150);
+  await flip();
+  await swipe(-150);
+  eq((await table(p, 'logs')).map(l => l.grade), [2, 0], '右滑＝記得，左滑＝忘了');
+});
+
+await test('輸入法：組字中按 Enter 不會送出，也不會先判錯', {}, async ctx => {
+  const p = await open(ctx, '#studio-dictation');
+  const cdp = await ctx.newCDPSession(p);
+  await p.getByRole('button', { name: '只挖助詞' }).click();
+  const input = p.locator('main form input').first();
+  await input.click();
+  await cdp.send('Input.imeSetComposition', { text: 'ぬ', selectionStart: 1, selectionEnd: 1 });
+  await p.waitForTimeout(80);
+  eq(await input.getAttribute('aria-invalid'), null, '組字中不能標紅');
+  // 組字時按 Enter，瀏覽器送的是 keyCode 229
+  const enter229 = () => cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229 });
+  await enter229();
+  eq(await p.locator('text=下一句').count(), 0, '組字中的 Enter 不能對答案');
+  await cdp.send('Input.insertText', { text: 'ぬ' });
+  await enter229(); // Safari：組字已經結束，選字用的 Enter 才到
+  await p.waitForTimeout(80);
+  ok(await input.evaluate(el => el === document.activeElement), 'Safari 選字的 Enter 不能跳到下一格');
+  eq(await input.getAttribute('aria-invalid'), 'true', '選字完成後才比對');
+});
+
+await test('暖身：答錯會退一步，做完 10 題有補救卡與雷達', {}, async ctx => {
+  const p = await open(ctx, '#warmup');
+  let probed = 0;
+  for (let i = 0; i < 10; i++) {
+    await p.waitForSelector('[aria-label="選項"] button:not([disabled])');
+    probed += await p.locator('text=剛剛答錯，退一步看基礎').count();
+    await p.keyboard.press('4'); // 不確定
+    await p.waitForSelector('text=正解：');
+    await p.keyboard.press('Enter');
+    if (i === 4) { await p.reload(); await p.waitForSelector('text=第 6／10 題'); } // 做到一半重新整理，接著做
+  }
+  await p.waitForSelector('text=暖身完成');
+  ok(probed > 0, '答錯後應該有退一步的題');
+  const cards = (await table(p, 'cards')).filter(c => c.kind === 'drill');
+  ok(cards.length >= 9 && cards.every(c => c.priority === 1), '每題答錯都要變成明天優先的補救卡');
+  eq((await table(p, 'days'))[0].done.warmup, 1, '完成暖身站');
+  await p.waitForSelector('text=下一站：卡片');
+});
+
+await test('隔天：昨天答錯的排最前面，先於到期卡和新卡', {}, async ctx => {
+  await ctx.clock.install({ time: new Date('2027-01-05T21:00:00+08:00') });
+  const p = await open(ctx, '#cards');
+  for (const key of ['3', '1', '3']) { // 第二張忘了
+    await p.waitForSelector('text=點一下翻面');
+    await p.keyboard.press(' ');
+    await p.keyboard.press(key);
+    await p.clock.runFor(400);
+  }
+  await go(p, 'gaps-g14');
+  await p.getByRole('button', { name: '開始' }).click();
+  await p.keyboard.press('4'); // 盲點題不確定
+  await p.waitForSelector('text=正解：');
+  const lapsed = (await table(p, 'cards')).filter(c => c.priority === 1).map(c => c.id);
+  eq(lapsed.length, 2, '兩張補救卡');
+  await go(p, 'home');
+  await p.clock.setSystemTime(new Date('2027-01-06T07:30:00+08:00'));
+  await p.reload();
+  await go(p, 'cards');
+  const order = [];
+  for (let i = 0; i < 4; i++) {
+    await p.waitForSelector('text=點一下翻面');
+    await p.keyboard.press(' ');
+    await p.keyboard.press('3');
+    await p.clock.runFor(400);
+    order.push((await table(p, 'logs')).at(-1).card);
+  }
+  eq(order.slice(0, 2).sort(), lapsed.sort(), '前兩張是昨天答錯的');
+  ok(order.slice(2).every(id => !lapsed.includes(id)), '後面才是其他到期卡');
+  ok((await table(p, 'cards')).every(c => c.priority === 0), '答對之後解除優先');
+});
+
+await test('關卡：選錯對方會誤會、打字評分、三段走完蓋章', {}, async ctx => {
+  const p = await open(ctx, '#trip-m04');
+  await p.locator('[aria-label="你要怎麼說"] button', { hasText: /けてもらえますか/ }).click();
+  await p.waitForSelector('text=會被誤會');
+  await p.getByRole('button', { name: '重說一次' }).click();
+  await p.getByRole('button', { name: '打字' }).click();
+  await p.locator('main form input').fill('荷物を預かってもらえますか[/]{}');
+  await p.keyboard.press('Enter');
+  await p.getByRole('button', { name: '繼續' }).click();
+  for (const say of ['gojimadeni modorimasu', '割れ物が入っています']) {
+    await p.locator('main form input').fill(say);
+    await p.keyboard.press('Enter');
+    await p.waitForSelector('text=自然');
+    await p.getByRole('button', { name: '繼續' }).click();
+  }
+  await p.waitForSelector('text=到站，蓋章！');
+  eq((await table(p, 'missions')).map(m => [m.id, m.stars]), [['m04', 2]], '第一次講錯，所以是 2 顆星');
+  ok((await table(p, 'cards')).some(c => c.id === 'line:m04.0.0' && c.priority === 1), '講錯的句子變成補救卡');
+  await p.getByRole('button', { name: '三句都加進卡片' }).click();
+  await p.waitForSelector('text=已加 2 張');
+});
+
+await test('兩個分頁：這邊作答，那邊立刻更新', {}, async ctx => {
+  const a = await open(ctx, '#gaps-g07'), b = await open(ctx, '#me');
+  await b.waitForSelector('text=弱點雷達');
+  await a.bringToFront();
+  await a.getByRole('button', { name: '開始' }).click();
+  await a.keyboard.press('4');
+  await a.waitForSelector('text=正解：');
+  await b.waitForFunction(() => /最弱：\s*動詞變化/.test(document.body.innerText), null, { timeout: 4000 });
+  await a.getByRole('button', { name: '盲測' }).click();
+  await b.waitForSelector('button[aria-pressed="true"]:text("盲測")', { timeout: 4000 });
+});
+
+await test('舊版資料庫升級，進度還在', {}, async ctx => {
+  const p = await ctx.newPage();
+  await p.route('**/seed.html', r => r.fulfill({ contentType: 'text/html', body: '<title>x</title>' }));
+  await p.goto(`${URL_}seed.html`);
+  await p.evaluate(() => new Promise((res, rej) => {
+    const r = indexedDB.open('n3trip', 10); // Dexie 的第 1 版是原生版本 10
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      const cards = d.createObjectStore('cards', { keyPath: 'id' });
+      cards.createIndex('item', 'item'); cards.createIndex('status', 'status'); cards.createIndex('state.due', 'state.due');
+      const logs = d.createObjectStore('logs', { keyPath: 'id', autoIncrement: true });
+      logs.createIndex('day', 'day'); logs.createIndex('card', 'card');
+      for (const [n, k] of [['tags', 'tag'], ['days', 'day'], ['missions', 'id'], ['kv', 'key']]) d.createObjectStore(n, { keyPath: k });
+      cards.add({ id: 'ctx:c01', item: 'c01', status: 'active', state: { ease: 2.5, interval: 6, due: 0, last: 0, reps: 2, lapses: 0 } });
+    };
+    r.onsuccess = () => { r.result.close(); res(); };
+    r.onerror = () => rej(r.error);
+  }));
+  await p.goto(`${URL_}#cards`);
+  await p.waitForSelector('text=間に合う'); // 到期的舊卡排第一張
+  eq((await table(p, 'cards')).map(c => [c.kind, c.ref, c.priority]), [['ctx', 'c01', 0]], '欄位補齊');
+});
+
+await test('沒有 IndexedDB：改用記憶體，照樣能用並提醒', {}, async ctx => {
+  await ctx.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get: () => undefined }));
+  const p = await open(ctx, '#cards');
+  await p.waitForSelector('text=這個視窗不能存檔');
+  await p.keyboard.press(' ');
+  await p.waitForSelector('[aria-label="評分"]');
+  await p.keyboard.press('3');
+  await p.waitForSelector('text=還有 5 張');
+  await go(p, 'me');
+  await p.waitForSelector('text=目前是暫存模式');
+});
+
+await test('LocalStorage 不能用：設定只在這次有效，不會當掉', {}, async ctx => {
+  await ctx.addInitScript(() => { for (const k of ['localStorage', 'sessionStorage']) Object.defineProperty(window, k, { get() { throw new DOMException('denied', 'SecurityError'); } }); });
+  const p = await open(ctx, '#home');
+  await p.getByRole('button', { name: '純漢字盲測' }).click();
+  await p.waitForSelector('button[aria-pressed="true"]:text("盲測")');
+  await go(p, 'studio-split');
+  await p.waitForSelector('text=換一句');
+});
+
+await test('沒有日語語音：改播內建音檔；離線重開也能用、播過的照樣有聲音', {}, async ctx => {
+  const p = await open(ctx, '#gaps-g01');
+  await p.evaluate(() => navigator.serviceWorker.ready);
+  await p.waitForFunction(() => navigator.serviceWorker.controller || location.reload(), null, { timeout: 8000 }).catch(() => {});
+  await p.reload();
+  await p.waitForSelector('text=會改播內建的合成音檔');
+  const first = p.locator('main button[aria-label^="播放："]').first();
+  await first.click();
+  await p.waitForSelector('button[aria-label="停止播放"]', { timeout: 6000 });
+  await p.waitForSelector('button[aria-label="停止播放"]', { state: 'detached', timeout: 12_000 });
+  await ctx.setOffline(true);
+  await p.reload();
+  await p.waitForSelector('main h1');
+  await p.locator('main button[aria-label^="播放："]').first().click();
+  await p.waitForSelector('button[aria-label="停止播放"]', { timeout: 6000 });
+  await p.waitForSelector('button[aria-label="停止播放"]', { state: 'detached', timeout: 12_000 });
+  eq(await p.locator('text=這台裝置現在播不出日語').count(), 0, '離線也播得出來');
+  for (const h of ['home', 'warmup', 'cards', 'anime', 'trip-m07', 'studio-shadow', 'studio-dictation', 'studio-split', 'gaps', 'me']) { await go(p, h); await p.waitForSelector('main h1'); await p.waitForTimeout(150); eq(await p.locator('text=這一頁出錯了').count(), 0, `離線開 #${h}`); }
+});
+
+await test('拆句：沒有日語語音時，點單一詞塊也有聲音，倒疊能中途停止', {}, async ctx => {
+  const p = await open(ctx, '#studio-split');
+  await p.waitForSelector('text=換一句');
+  await p.locator('[aria-label="拆開的句子"] ol button').nth(1).click();
+  await p.waitForTimeout(3500);
+  eq(await p.locator('text=這台裝置現在播不出日語').count(), 0, '單塊也要播得出來');
+  await p.getByRole('button', { name: '從句尾倒疊' }).click();
+  await p.waitForTimeout(600);
+  await p.getByRole('button', { name: '停止倒疊' }).click();
+  await p.waitForSelector('text=從句尾倒疊');
+  await p.getByPlaceholder('貼上任何一句日文').fill('友だちと京都でラーメンを食べました。');
+  await p.getByRole('button', { name: '拆開', exact: true }).click();
+  await p.waitForSelector('text=這句沒有收錄');
+  eq(await p.locator('[aria-label="拆開的句子"] ol button').count(), 4, '切成四塊');
+});
+
+await test('第一次來就下載離線音檔，斷網重開後沒播過的句子也有聲音', {}, async ctx => {
+  const p = await open(ctx, '#me');
+  await p.evaluate(() => navigator.serviceWorker.ready);
+  await p.getByRole('button', { name: /下載離線音檔/ }).click();
+  await p.waitForSelector('text=音檔已存好，離線也能播', { timeout: 20_000 });
+  // 直接看快取，不靠瀏覽器自己的 HTTP 快取碰巧幫忙
+  ok((await p.evaluate(async () => (await (await caches.open('n3-audio')).keys()).length)) > 10, '音檔要真的存進快取');
+  await ctx.setOffline(true);
+  await p.reload();
+  await go(p, 'gaps-g20');
+  await p.locator('main button[aria-label^="播放："]').first().click();
+  await p.waitForSelector('button[aria-label="停止播放"]', { timeout: 6000 });
+  await p.waitForSelector('button[aria-label="停止播放"]', { state: 'detached', timeout: 12_000 });
+  eq(await p.locator('text=這台裝置現在播不出日語').count(), 0, '離線播得出沒聽過的句子');
+});
+
+await test('跟讀：倒數、播放、換你說；錄音會放掉麥克風', {}, async ctx => {
+  const p = await open(ctx, '#studio-shadow');
+  await p.waitForSelector('text=自評三件事');
+  await p.locator('[aria-label="循環次數"] button', { hasText: '1' }).click();
+  await p.getByRole('button', { name: '開始跟讀' }).click();
+  await p.waitForSelector('[role="status"]:has-text("3")');
+  await p.waitForSelector('text=先聽', { timeout: 8000 });
+  await p.waitForSelector('text=換你說', { timeout: 15_000 });
+  await p.waitForSelector('text=再跟一輪', { timeout: 15_000 });
+  await p.evaluate(() => { const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async c => (window.__s = await g(c)); });
+  await p.getByRole('button', { name: '錄一次自己的' }).click();
+  await p.waitForSelector('text=說完了，停止錄音');
+  await p.waitForTimeout(900);
+  await go(p, 'home'); // 錄到一半離開
+  await p.waitForTimeout(400);
+  eq(await p.evaluate(() => window.__s.getTracks().map(t => t.readyState)), ['ended'], '離開頁面要放掉麥克風');
+});
+
+await test('匯入內容包：有錯擋下來，通過才加入，當天就排得到', {}, async ctx => {
+  const p = await open(ctx, '#me');
+  await p.waitForSelector(`text=內容庫目前 ${CARDS} 張`); // 批次檔真的有打包進正式版
+  const box = p.getByLabel('內容包 JSON');
+  await box.fill('{"schema":2,"batch":"b900","cards":[{"id":"x1"}]}');
+  await p.waitForSelector('text=/有 \\d+ 個問題/');
+  eq(await p.getByRole('button', { name: '加入內容庫' }).count(), 0, '有錯時不能加入');
+  const ex = (jp, zh) => ({ jp, zh });
+  const card = {
+    id: 'b900-01', group: 'verb', kanji: '探す', kana: 'さがす', romaji: 'sagasu', meaning_zh: '找',
+    textbook_example: ex('かぎを^受詞/{探[さが]しています}。', '我在找鑰匙。'), anime_casual_example: ex('ずっと/{探[さが]してた}んだぞ！', '我一直在找你耶！'),
+    solo_travel_example: ex('駅[えき]を^受詞/{探[さが]している}んですが…。^前言', '我在找車站……'), grammar_tag: 'pair', jlpt_level: 'N4', common_trap: '探す 是「還在找」，找到了是見つける。',
+  };
+  await box.fill(`好的，這是 JSON：\n\`\`\`json\n${JSON.stringify({ schema: 2, batch: 'b900', cards: [card] })}\n\`\`\``);
+  await p.waitForSelector('text=檢查通過，1 張');
+  await p.getByRole('button', { name: '加入內容庫' }).click();
+  await p.waitForSelector(`text=內容庫目前 ${CARDS + 1} 張`);
+  await p.reload();
+  await p.waitForSelector(`text=內容庫目前 ${CARDS + 1} 張`);
+});
+
+await test('備份：下載、還原，壞檔擋下來', { acceptDownloads: true }, async ctx => {
+  const p = await open(ctx, '#cards');
+  await p.keyboard.press(' ');
+  await p.keyboard.press('3');
+  await p.waitForSelector('text=還有 5 張');
+  await go(p, 'me');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: '下載備份' }).click()]);
+  const file = await dl.path();
+  const pick = p.locator('input[type=file]').first();
+  await pick.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"a":') });
+  await p.waitForSelector('text=這不是 JSON 檔');
+  await go(p, 'cards');
+  await p.waitForSelector('text=點一下翻面');
+  await p.keyboard.press(' ');
+  await p.keyboard.press('3');
+  await p.waitForTimeout(400);
+  eq((await table(p, 'cards')).length, 2, '還原前有兩張');
+  await go(p, 'me');
+  await p.locator('input[type=file]').first().setInputFiles(file);
+  await p.getByRole('button', { name: '取代目前進度' }).click();
+  await p.waitForSelector('text=還原完成');
+  eq((await table(p, 'cards')).length, 1, '還原後回到一張');
+});
+
+await test('計時：有動作才算，切到背景就停', {}, async ctx => {
+  const p = await open(ctx, '#cards');
+  await p.mouse.click(5, 400);
+  await p.waitForTimeout(6300);
+  const n = (await table(p, 'days'))[0]?.seconds ?? 0;
+  ok(n >= 5 && n <= 7, `6 秒左右，實際 ${n}`);
+  await go(p, 'home');
+  await p.waitForTimeout(5500);
+  const m = (await table(p, 'days'))[0].seconds;
+  ok(m <= n + 2, `首頁不計時，實際多了 ${m - n} 秒`);
+});
+
+await test('每一頁在 320、390、700、1200 px 都沒有左右捲動', {}, async ctx => {
+  const p = await open(ctx);
+  for (const w of [320, 390, 700, 1200]) {
+    await p.setViewportSize({ width: w, height: 800 });
+    for (const mode of ['標假名', '標羅馬拼音', '純漢字盲測，不標讀音']) {
+      await p.getByRole('button', { name: mode }).click();
+      for (const h of ['home', 'warmup', 'cards', 'anime', 'trip', 'trip-m09', 'studio-shadow', 'studio-dictation', 'studio-split', 'gaps', 'gaps-g11', 'me']) {
+        await go(p, h);
+        await p.waitForTimeout(90);
+        const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        ok(over <= 0, `#${h} 在 ${w}px（${mode}）超出 ${over}px`);
+      }
+    }
+  }
+});
+
+await browser.close();
+await server.httpServer.close();
+console.log(failed ? `${failed} 項失敗` : '全部通過');
+process.exit(failed ? 1 : 0);

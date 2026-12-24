@@ -1,0 +1,169 @@
+// 資料型別。內容（cards、missions…）與使用者進度（store/db.ts）分開存放。
+
+/**
+ * 日文句一律寫成一行標記，全文、假名、羅馬字、詞塊都由它推導，不另外存：
+ *   漢字[かな]   讀音
+ *   /            詞塊分界
+ *   {…}          這句的重點句型（聽寫會挖掉這裡）
+ *   ^功能        助詞功能，寫在詞塊最後面
+ * 例：財布[さいふ]を^受詞/{落[お]としてしまった}んですが…^前言
+ */
+export type Markup = string;
+
+export type JlptLevel = 'N5' | 'N4' | 'N3';
+
+/** 弱點雷達的六個軸 */
+export const AXES = {
+  particle: '助詞',
+  verb: '動詞變化',
+  voice: '語態授受',
+  logic: '推量接續',
+  keigo: '敬語口氣',
+  kanji: '漢字詞彙',
+} as const;
+export type Axis = keyof typeof AXES;
+
+/** 文法標籤：前 20 個和 20 個盲點一一對應 */
+export const TAGS = {
+  'wa-ga': { zh: 'は／が', axis: 'particle' },
+  'ni-de': { zh: 'に／で', axis: 'particle' },
+  pair: { zh: '自他動詞', axis: 'particle' },
+  made: { zh: 'まで／までに', axis: 'particle' },
+  'te-iru': { zh: '〜ている', axis: 'verb' },
+  'te-aru': { zh: '〜てある／〜ておく', axis: 'verb' },
+  'te-shimau': { zh: '〜てしまう／〜ちゃう', axis: 'verb' },
+  'te-kuru': { zh: '〜てくる／〜ていく', axis: 'verb' },
+  tokoro: { zh: '〜ところ／〜たばかり', axis: 'verb' },
+  conditional: { zh: 'と／ば／たら／なら', axis: 'logic' },
+  'you-ni': { zh: '〜ようになる／〜ことになる', axis: 'verb' },
+  'sou-you': { zh: '〜そうだ／〜ようだ', axis: 'logic' },
+  juju: { zh: 'くれる／もらう', axis: 'voice' },
+  passive: { zh: '受身', axis: 'voice' },
+  causative: { zh: '使役／使役受身', axis: 'voice' },
+  rareru: { zh: '〜られる 的用法', axis: 'voice' },
+  keigo: { zh: '尊敬／謙讓', axis: 'keigo' },
+  wake: { zh: '〜わけ／〜はず', axis: 'logic' },
+  adverb: { zh: '副詞呼應', axis: 'logic' },
+  connective: { zh: '接續詞／〜のに', axis: 'logic' },
+  'te-form': { zh: 'て形與命令形', axis: 'verb' },
+  register: { zh: '口氣切換', axis: 'keigo' },
+  'kanji-trap': { zh: '漢字陷阱', axis: 'kanji' },
+} as const satisfies Record<string, { zh: string; axis: Axis }>;
+export type GrammarTag = keyof typeof TAGS;
+
+/** 詞塊最後的 ^功能 只能用這些，檢查腳本會擋掉其他寫法 */
+export const ROLES = [
+  '主題', '對比', '主語', '受詞', '對象', '動作者', '地點', '場所', '到達點', '方向', '經過', '起點', '終點', '期限',
+  '時間', '手段', '原因', '狀態', '範圍', '目的', '結果', '一起', '並列', '引用', '條件', '修飾', '也', '強調',
+  '順序', '轉折', '前言',
+] as const;
+export type Role = (typeof ROLES)[number];
+
+export interface Example {
+  jp: Markup;
+  zh: string;
+}
+
+/** N3 核心語境卡。欄位名照需求用 snake_case，方便和 LLM 產出的 JSON 直接對接 */
+export interface ContextCard {
+  id: string;
+  group: 'verb' | 'keigo' | 'kanji';
+  kanji: string;
+  kana: string;
+  romaji: string;
+  meaning_zh: string;
+  textbook_example: Example;
+  anime_casual_example: Example;
+  solo_travel_example: Example;
+  grammar_tag: GrammarTag;
+  jlpt_level: JlptLevel;
+  common_trap: string;
+}
+
+export interface Choice {
+  text: Markup;
+  ok: boolean;
+  why: string;
+}
+
+export interface DrillQuestion {
+  id: string;
+  level: 1 | 2 | 3; // 1 N4 基礎　2 進階　3 N3 考法
+  jp: Markup; // 空格寫成（　）；沒有空格就是直接問意思
+  zh: string;
+  options: Choice[];
+}
+
+export interface BlindSpot {
+  id: string;
+  tag: GrammarTag;
+  title: string;
+  why_zh: string;
+  rule_zh: string;
+  contrast: { jp: Markup; zh: string; note: string }[];
+  drills: DrillQuestion[];
+}
+
+export interface Line {
+  jp: Markup;
+  zh: string;
+}
+
+export interface MissionOption extends Line {
+  verdict: 'natural' | 'awkward' | 'misread'; // 自然／通但怪／會被誤會
+  why: string;
+  tag?: GrammarTag;
+  reply?: Line; // 對方聽到這句的反應；natural 不需要，直接接下一句
+}
+
+export interface MissionTurn {
+  npc: Line & { speaker: string };
+  task_zh: string;
+  hints: Line[]; // 關鍵字提示
+  must: string[][]; // 打字作答的評分關鍵字：每一組至少要出現一個
+  options: MissionOption[];
+}
+
+export type StampIcon =
+  | 'speaker' | 'pin' | 'key' | 'suitcase' | 'bento' | 'ramen'
+  | 'shrimp' | 'aircon' | 'receipt' | 'medicine' | 'wallet' | 'helmet';
+
+export interface Mission {
+  id: string;
+  kanji: string;
+  kana: string;
+  romaji: string;
+  title_zh: string;
+  icon: StampIcon;
+  scene_zh: string;
+  goal_zh: string;
+  turns: MissionTurn[];
+  ending: Line & { speaker: string };
+  safety_zh?: string;
+  fact?: { checked_at: string; source: string; recheck_days: number; note_zh: string };
+}
+
+/** 動漫→旅遊翻譯機的範例句。level 1 粗魯　2 朋友間　3 課本禮貌體　4 旅行剛好　5 敬語 */
+export interface AnimeLine {
+  id: string;
+  zh: string;
+  anime: { jp: Markup; level: 1 | 2 | 3 | 4 | 5 };
+  textbook: { jp: Markup; level: 1 | 2 | 3 | 4 | 5 };
+  travel: { jp: Markup; level: 1 | 2 | 3 | 4 | 5 };
+  note_zh: string;
+}
+
+export interface SeedData {
+  schema: 2;
+  cards: ContextCard[];
+  blindSpots: BlindSpot[];
+  missions: Mission[];
+  animeLines: AnimeLine[];
+}
+
+/** 批次擴充或在 App 內匯入時的檔案格式 */
+export interface CardBatch {
+  schema: 2;
+  batch: string;
+  cards: ContextCard[];
+}
