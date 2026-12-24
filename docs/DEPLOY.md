@@ -23,11 +23,12 @@ git push -u origin main
 
 **用 GitHub Desktop，不用打指令。** 選單 File、Add local repository，選解壓縮後的 `n3-trip` 資料夾。它會說這裡還不是 repository，按 create a repository 建立，再按上方的 Publish repository，**取消勾選 Keep this code private**。
 
-**只用網頁。** 網頁上傳有兩個限制：一次最多 100 個檔案；名稱以點開頭的檔案和資料夾會被略過，`.github` 就是其中之一，少了它不會部署。所以分三次：
+**只用網頁。** 網頁上傳有兩個限制：一次最多 100 個檔案；名稱以點開頭的檔案和資料夾會被略過，`.github` 就是其中之一，少了它不會部署。所以分四次：
 
 1. 建好 repo，按 Add file、Upload files，把 `src` 資料夾拖進去，Commit。
-2. 再上傳一次，拖其餘的：`public`、`scripts`、`tests`、`e2e`、`docs`、`drafts`，和最外層的檔案。不要拖 `node_modules`、`dist`、`dist-single`。
-3. 按 Add file、Create new file，檔名打 `.github/workflows/deploy.yml`，把電腦上同一個檔案的內容貼進去，Commit。`content.yml` 也這樣加一次。Mac 看不到 `.github` 時按 ⌘⇧. 顯示。
+2. 再上傳一次，只拖 `public`。
+3. 再上傳一次，拖其餘的：`content`、`scripts`、`tests`、`e2e`、`docs`、`drafts`，和最外層的檔案。不要拖 `node_modules`、`dist`、`dist-single`。
+4. 按 Add file、Create new file，檔名打 `.github/workflows/deploy.yml`，把電腦上同一個檔案的內容貼進去，Commit。`content.yml` 也這樣加一次。Mac 看不到 `.github` 時按 ⌘⇧. 顯示。
 
 ### 2. 開啟 Pages
 
