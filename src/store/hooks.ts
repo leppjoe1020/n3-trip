@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
+import { comeback, type Comeback } from '../core/pace.ts';
 import { plan, type Plan } from '../core/route.ts';
 import { streak } from '../core/queue.ts';
 import type { ReadResult } from '../core/reading.ts';
@@ -35,10 +36,17 @@ export function useStreak() {
   const today = useToday();
   return streak(useDays(), today);
 }
+/** 停了好幾天才回來時，前兩天另外安排 */
+export function useComeback(): Comeback | null {
+  const today = useToday();
+  const days = useDays();
+  return useMemo(() => comeback(days, today), [days, today]);
+}
 export function usePlan(): Plan {
   const { done } = useDay();
   const { setsPerDay } = useSettings();
-  return plan(done, setsPerDay);
+  const today = useToday();
+  return plan(done, setsPerDay, { today, back: !!useComeback() });
 }
 export const useTags = (): TagStat[] => useLiveQuery(() => db.tags.toArray(), [], []);
 export const useTagMap = (): Map<GrammarTag, TagStat> => new Map(useTags().map(t => [t.tag, t]));

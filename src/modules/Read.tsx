@@ -1,19 +1,20 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { evidence, nextPassage, worstTrap } from '../core/reading.ts';
+import { evidence, nextPassage, visible, worstTrap } from '../core/reading.ts';
 import type { Chunk } from '../core/ruby.ts';
-import { passages } from '../data/content.ts';
+import { passages as every } from '../data/content.ts';
 import { TRAPS, type Passage, type PassageDoc, type PassageLine, type ReadingQuestion, type Trap } from '../data/types.ts';
 import { cardId, enroll, finishStation, saveRead, submit } from '../store/actions.ts';
 import { db } from '../store/db.ts';
 import { useReads } from '../store/hooks.ts';
 import { useLibrary } from '../store/library.ts';
+import { useOpen } from '../store/mock.ts';
 import { setPrefs, usePrefs } from '../store/prefs.ts';
 import { Mark, NextStop, PageHead, Panel, lineVar } from '../ui/bits.tsx';
 import { JP, Speak, useSpeech } from '../ui/jp.tsx';
 import { useKeys } from '../ui/keys.ts';
 
-const KIND = { short: '短篇', compare: '兩份對照', search: '找資料' } as const;
+const KIND = { short: '短篇', compare: '兩份對照', search: '找資料', mid: '中篇文章', long: '長篇文章' } as const;
 const clock = (s: number) => (s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分${s % 60 ? ` ${s % 60} 秒` : '鐘'}`);
 /** 中了哪種陷阱，下次怎麼防 */
 const TIP: Record<Trap, string> = {
@@ -25,20 +26,31 @@ const TIP: Record<Trap, string> = {
   reverse: '注意 〜ない、〜前、〜後，意思常常剛好相反。',
   part: '選項前半對，也要把後半看完。',
   cond: '條件通常不只一個，每個都要符合。',
+  sound: '聽到一樣的字不代表就是答案，要聽整句的意思。',
+  who: '先分清楚是誰要做、誰說的。',
+  polite: '意思對還不夠，要看是對誰說。',
 };
 
 export function Read({ arg }: { arg: string }) {
   const done = useReads();
+  const open = useOpen();
+  const passages = useMemo(() => visible(every, open ?? new Set()), [open]);
   const p = passages.find(x => x.id === arg);
-  const next = done ? nextPassage(passages, done).id : null;
+  const next = done && open ? nextPassage(passages, done).id : null;
   useEffect(() => { if (arg === 'next' && next) location.replace(`#read-${next}`); }, [arg, next]);
   if (p) return <Paper key={p.id} p={p} />;
-  if (!done || arg === 'next') return <PageHead title="讀解" line="read" />;
-  return <Board done={done} next={next!} />;
+  if (!next || !done || arg === 'next') return <PageHead title="讀解" line="read" />;
+  return <Board done={done} next={next} passages={passages} />;
 }
 
-function Board({ done, next }: { done: NonNullable<ReturnType<typeof useReads>>; next: string }) {
-  const rows = [...done.values()];
+const GROUPS: { zh: string; kinds: Passage['kind'][] }[] = [
+  { zh: '短篇：公告、優惠券、訊息', kinds: ['short'] },
+  { zh: '文章：隨筆、來信', kinds: ['mid', 'long'] },
+  { zh: '對照與找資料：菜單、票券、時刻表', kinds: ['compare', 'search'] },
+];
+
+function Board({ done, next, passages }: { done: NonNullable<ReturnType<typeof useReads>>; next: string; passages: Passage[] }) {
+  const rows = [...done.values()].filter(r => passages.some(p => p.id === r.id));
   const ok = rows.reduce((n, r) => n + r.ok, 0), total = rows.reduce((n, r) => n + r.total, 0);
   const trap = worstTrap(rows);
   const up = passages.find(p => p.id === next)!;
@@ -52,11 +64,11 @@ function Board({ done, next }: { done: NonNullable<ReturnType<typeof useReads>>;
           <span className="text-sm text-sub">{KIND[up.kind]}，{up.questions.length} 題，建議 {clock(up.seconds)}內</span>
         </div>
       </Panel>
-      {(['short', 'long'] as const).map(g => (
-        <section key={g} className="mb-6">
-          <h2 className="border-b-2 border-ink pb-1 text-lg font-bold">{g === 'short' ? '短篇：公告、優惠券、訊息' : '對照與找資料：菜單、票券、時刻表'}</h2>
+      {GROUPS.filter(g => passages.some(p => g.kinds.includes(p.kind))).map(g => (
+        <section key={g.zh} className="mb-6">
+          <h2 className="border-b-2 border-ink pb-1 text-lg font-bold">{g.zh}</h2>
           <ul className="grid md:grid-cols-2 md:gap-x-6">
-            {passages.filter(p => (p.kind === 'short') === (g === 'short')).map(p => {
+            {passages.filter(p => g.kinds.includes(p.kind)).map(p => {
               const r = done.get(p.id);
               return (
                 <li key={p.id} className="border-b border-rule">
@@ -130,7 +142,7 @@ function Paper({ p }: { p: Passage }) {
       </p>
       <div className="paper grid items-start gap-5 lg:grid-cols-[1.1fr_1fr]" style={lineVar('read')}>
         <div className="grid gap-4">
-          {p.kind !== 'short' && !finished && <p className="border-l-4 border-line pl-3 text-sm"><b>先看要找什麼：</b><JP src={q.ask} /></p>}
+          {(p.kind === 'compare' || p.kind === 'search') && !finished && <p className="border-l-4 border-line pl-3 text-sm"><b>先看要找什麼：</b><JP src={q.ask} /></p>}
           {p.docs.map((d, i) => <Doc key={i} p={p} d={d} lit={lit} zh={zh} onPeek={c => setPeeked(s => new Set(s).add(c.text))} />)}
           {finished && <button type="button" className="btn btn-sm justify-self-start" aria-pressed={zh} onClick={() => setZh(!zh)}>{zh ? '收起中文' : '逐句對照中文'}</button>}
         </div>
@@ -236,14 +248,15 @@ function Words({ p, peeked }: { p: Passage; peeked: ReadonlySet<string> }) {
 
 /* ───────────── 各種版面 ───────────── */
 
-interface DocProps { p: Passage; d: PassageDoc; lit: (l: PassageLine) => number[]; zh: boolean; onPeek: (c: Chunk) => void }
+/** exam：考試中不標讀音，也不能點詞塊偷看 */
+interface DocProps { p: Passage; d: PassageDoc; lit: (l: PassageLine) => number[]; zh: boolean; onPeek: (c: Chunk) => void; exam?: boolean }
 
-function Line({ p, l, cell = 0, lit, zh, onPeek, className = '' }: Omit<DocProps, 'd'> & { l: PassageLine; cell?: number; className?: string }) {
+function Line({ p, l, cell = 0, lit, zh, onPeek, exam = false, className = '' }: Omit<DocProps, 'd'> & { l: PassageLine; cell?: number; className?: string }) {
   const on = lit(l);
   const canSay = !!useSpeech().voices; // 文章沒有內建音檔，有日語語音的裝置才能聽
   return (
     <div id={cell ? undefined : `${p.id}-${l.id}`} className={`line ${className}`} style={on.length ? ({ '--key': `var(--mark-${on.at(-1)})` } as CSSProperties) : undefined}>
-      <JP src={l.jp[cell]} peek onPeek={onPeek} />
+      <JP src={l.jp[cell]} {...(exam ? { mode: 'blind' as const } : { peek: true, onPeek })} />
       {on.length > 0 && l.kind !== 't' && <Tag on={on} />}
       {zh && l.kind !== 't' && <p className="text-sm leading-relaxed text-sub">{l.zh}{canSay && <Speak src={l.jp[0]} className="ml-1 inline-flex min-h-10 min-w-10 items-center justify-center align-middle text-ink" />}</p>}
     </div>
@@ -251,9 +264,10 @@ function Line({ p, l, cell = 0, lit, zh, onPeek, className = '' }: Omit<DocProps
 }
 const Tag = ({ on }: { on: number[] }) => <span className="ml-1 whitespace-nowrap align-middle">{on.map(k => <span key={k} className="mr-1 inline-block rounded-sm px-1 text-xs font-bold text-ink" style={{ background: `var(--mark-${k})` }}>第 {k} 題</span>)}</span>;
 
-function Doc(o: DocProps) {
+export function Doc(o: DocProps) {
   const { d, p } = o;
-  const from = <span><JP src={d.from} /></span>;
+  const mode = o.exam ? 'blind' as const : undefined;
+  const from = <span><JP src={d.from} mode={mode} /></span>;
   /** 連續的條列、表格列併成一組 */
   const groups: PassageLine[][] = [];
   for (const l of d.lines) {
@@ -291,7 +305,7 @@ function Doc(o: DocProps) {
       <article className="rounded-sign border border-rule bg-panel">
         <dl lang="ja" className="grid grid-cols-[auto_1fr] gap-x-3 border-b border-rule px-4 py-2 text-sm">
           <dt className="text-sub">差出人</dt><dd>{from}</dd>
-          <dt className="text-sub">件名</dt><dd className="font-bold"><JP src={p.title} /></dd>
+          <dt className="text-sub">件名</dt><dd className="font-bold"><JP src={p.title} mode={mode} /></dd>
         </dl>
         <div className="grid gap-2 p-4">{body}</div>
       </article>

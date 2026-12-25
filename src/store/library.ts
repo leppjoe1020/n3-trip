@@ -1,9 +1,10 @@
 // 執行時的內容庫：內建資料＋使用者匯入的內容包，附上各種索引。
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo } from 'react';
+import { freshOrder } from '../core/queue.ts';
 import { knownSentences, readingIndex, type ReadingIndex } from '../core/split.ts';
-import { allLines, animeLines, blindSpots, builtinCards, passages } from '../data/content.ts';
-import type { BlindSpot, ContextCard, DrillQuestion, Line, Markup, Passage, ReadingQuestion } from '../data/types.ts';
+import { allLines, animeLines, blindSpots, builtinCards, passages, wordItems } from '../data/content.ts';
+import type { BlindSpot, ContextCard, DrillQuestion, GrammarTag, Line, Markup, Passage, ReadingQuestion, WordItem } from '../data/types.ts';
 import { db, type CardRow, type PackRow } from './db.ts';
 
 export interface Library {
@@ -18,6 +19,8 @@ export interface Library {
 
 /** 讀解的生字：同一個字在好幾篇出現時，只算一張卡 */
 export const readWords = new Map(passages.flatMap(p => p.words.map(w => [w.kanji, { word: w, passage: p }] as const)).reverse());
+/** 單字表，和讀解生字不重複 */
+export const wordBook = new Map<string, WordItem>(wordItems.map(w => [w.kanji, w]));
 export const readQuestions = new Map<string, { passage: Passage; q: ReadingQuestion; n: number }>(passages.flatMap(p => p.questions.map((q, i) => [q.id, { passage: p, q, n: i + 1 }] as const)));
 
 const drill = new Map(blindSpots.flatMap(spot => spot.drills.map(q => [q.id, { spot, q }] as const)));
@@ -55,6 +58,16 @@ export function useLibrary(): Library {
   return useMemo(() => libraryOf(packs), [packs]);
 }
 
+/** 還沒學過的新卡，照順序排好。have：已經有紀錄的卡片代號；reach：考前學得到幾成 */
+export const freshIds = (lib: Library, weak: Set<GrammarTag>, have: ReadonlySet<string>, reach = 1): string[] =>
+  freshOrder(lib.cards, weak, [...wordBook.keys()], reach).map(id => (id.startsWith('word:') ? id : `ctx:${id}`)).filter(id => !have.has(id));
+const isNew = (r: Pick<CardRow, 'kind' | 'ref'>) => r.kind === 'ctx' || (r.kind === 'word' && wordBook.has(r.ref));
+/** 學過幾張（語境卡加單字表） */
+export const countNew = (rows: CardRow[]) => rows.filter(isNew).length;
+export const learnedNew = async () => countNew(await db.cards.where('kind').anyOf('ctx', 'word').toArray());
+/** 語境卡加單字，總共幾張 */
+export const totalNew = (lib: Library) => lib.cards.length + wordBook.size;
+
 /** 卡片的內容還在不在（內容包可能被移除） */
 export const hasContent = (r: Pick<CardRow, 'kind' | 'ref'>, lib: Library): boolean =>
-  r.kind === 'ctx' ? lib.card.has(r.ref) : r.kind === 'word' ? readWords.has(r.ref) : r.kind === 'read' ? readQuestions.has(r.ref) : r.kind === 'drill' ? lib.drill.has(r.ref) : r.kind === 'line' ? lib.line.has(r.ref) : animeLines.some(a => a.id === r.ref);
+  r.kind === 'listen' || r.kind === 'quiz' ? false : r.kind === 'ctx' ? lib.card.has(r.ref) : r.kind === 'word' ? readWords.has(r.ref) || wordBook.has(r.ref) : r.kind === 'read' ? readQuestions.has(r.ref) : r.kind === 'drill' ? lib.drill.has(r.ref) : r.kind === 'line' ? lib.line.has(r.ref) : animeLines.some(a => a.id === r.ref);

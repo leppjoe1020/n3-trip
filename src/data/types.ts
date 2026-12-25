@@ -48,6 +48,13 @@ export const TAGS = {
   'te-form': { zh: 'て形與命令形', axis: 'verb' },
   register: { zh: '口氣切換', axis: 'keigo' },
   'kanji-trap': { zh: '漢字陷阱', axis: 'kanji' },
+  // N3 句型：b012 之後的文法卡
+  compound: { zh: '複合助詞（について／に対して）', axis: 'particle' },
+  degree: { zh: '程度與限定（ほど／さえ／こそ）', axis: 'logic' },
+  timing: { zh: '時間關係（うちに／たびに）', axis: 'verb' },
+  reason: { zh: '原因與逆接（おかげで／くせに）', axis: 'logic' },
+  stance: { zh: '語氣判斷（べき／に違いない）', axis: 'keigo' },
+  suffix: { zh: '接尾（がち／っぽい／だらけ）', axis: 'verb' },
 } as const satisfies Record<string, { zh: string; axis: Axis }>;
 export type GrammarTag = keyof typeof TAGS;
 
@@ -67,7 +74,7 @@ export interface Example {
 /** N3 核心語境卡。欄位名照需求用 snake_case，方便和 LLM 產出的 JSON 直接對接 */
 export interface ContextCard {
   id: string;
-  group: 'verb' | 'keigo' | 'kanji' | 'adverb' | 'adj'; // kanji：名詞　adverb：副詞與接續詞　adj：形容詞與形容動詞
+  group: 'verb' | 'keigo' | 'kanji' | 'adverb' | 'adj' | 'grammar'; // kanji：名詞　adverb：副詞與接續詞　adj：形容詞與形容動詞　grammar：句型
   kanji: string;
   kana: string;
   romaji: string;
@@ -173,6 +180,10 @@ export const TRAPS = {
   reverse: '意思相反',
   part: '只對一半',
   cond: '漏看條件',
+  // 聽解常見的三種
+  sound: '聽起來像',
+  who: '主客弄反',
+  polite: '口氣不合',
 } as const;
 export type Trap = keyof typeof TRAPS;
 
@@ -196,10 +207,12 @@ export interface ReadingQuestion {
   zh: string;
   options: { text: Markup; ok: boolean; trap?: Trap; why: string }[];
 }
-/** short 短篇、compare 兩份對照、search 情報検索（先看條件再找資料） */
+/** short 短篇、compare 兩份對照、search 情報検索（先看條件再找資料）、mid 中篇文章、long 長篇文章 */
 export interface Passage {
   id: string;
-  kind: 'short' | 'compare' | 'search';
+  kind: 'short' | 'compare' | 'search' | 'mid' | 'long';
+  /** 模擬考用的文章，做完那一回才會出現在讀解清單 */
+  use?: Exclude<Use, 'p'>;
   seconds: number; // 建議作答時間
   title: Markup;
   title_zh: string;
@@ -207,6 +220,78 @@ export interface Passage {
   docs: PassageDoc[];
   questions: ReadingQuestion[];
   words: { kanji: string; kana: string; zh: string }[];
+}
+
+/* ───────────── 單字 ───────────── */
+
+/** 單字表：一個字配一句。語境卡負責「會用」，這裡負責補 N3 的字量 */
+export interface WordItem {
+  kanji: string;
+  kana: string;
+  zh: string;
+  jp: Markup;
+  jz: string;
+}
+
+/* ───────────── 聽解 ───────────── */
+
+/** 五種大問，和日檢 N3 相同 */
+export const LISTEN = {
+  task: { zh: '課題理解', jp: '課題理解', what: '聽完要知道接下來做什麼。題目和選項先看得到。' },
+  point: { zh: '重點理解', jp: 'ポイント理解', what: '先看選項，只抓一個重點：理由、時間、感想。' },
+  gist: { zh: '概要理解', jp: '概要理解', what: '事先不給題目。聽完整段，再聽問題和選項。' },
+  say: { zh: '該怎麼說', jp: '発話表現', what: '聽一個場面，選這時候該說的話。' },
+  reply: { zh: '馬上回答', jp: '即時応答', what: '聽一句話，馬上選最合適的回答。' },
+} as const;
+export type ListenType = keyof typeof LISTEN;
+/** 用在平常練習，還是哪一回模擬考 */
+export type Use = 'p' | 'm1' | 'm2' | 'm3';
+
+export interface ListenItem {
+  id: string;
+  type: ListenType;
+  use: Use;
+  place_zh: string;
+  /** 旁白：場面說明 */
+  intro: Line;
+  lines: (Line & { who: 'M' | 'F' })[];
+  /** 問題。say 和 reply 沒有另外的問題 */
+  ask: Line | null;
+  options: { text: Markup; ok: boolean; trap?: Trap; why: string }[];
+  tip?: string;
+}
+
+/* ───────────── 考題：文字・語彙、文法 ───────────── */
+
+/** 八種題型，和日檢 N3 的大問相同 */
+export const QUIZ = {
+  yomi: { zh: '漢字讀音', jp: '漢字読み', part: 'vocab' },
+  hyoki: { zh: '漢字寫法', jp: '表記', part: 'vocab' },
+  bunmyaku: { zh: '選詞填空', jp: '文脈規定', part: 'vocab' },
+  iikae: { zh: '意思相近', jp: '言い換え類義', part: 'vocab' },
+  yoho: { zh: '用法正確', jp: '用法', part: 'vocab' },
+  bunpo: { zh: '句型填空', jp: '文の文法 1', part: 'grammar' },
+  narabe: { zh: '重組句子', jp: '文の文法 2', part: 'grammar' },
+  bunsho: { zh: '文章填空', jp: '文章の文法', part: 'grammar' },
+} as const;
+export type QuizType = keyof typeof QUIZ;
+
+export interface QuizItem {
+  id: string;
+  type: QuizType;
+  use: Use;
+  /** 題目。空格寫成（　）；yoho 是要考的那個詞；bunsho 用 passage */
+  jp: Markup;
+  zh: string;
+  options: { text: Markup; ok: boolean }[];
+  /** 解析 */
+  why: string;
+  /** narabe：四塊的正確順序，star 是 ★ 在第幾格（從 1 開始） */
+  order?: Markup[];
+  star?: number;
+  /** bunsho：整篇文章，blank 是第幾個空格 */
+  passage?: Line[];
+  blank?: number;
 }
 
 /** 批次擴充或在 App 內匯入時的檔案格式 */

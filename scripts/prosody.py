@@ -90,7 +90,8 @@ def main(src, dst):
         want = normalize(ln["moras"])
         have = normalize([m for m, _ in got])
         if want == have:
-            result[ln["text"]] = "".join(p for _, p in got)
+            if not ln.get("listen"):  # 聽解只比對讀音，畫面上不畫音高
+                result[ln["text"]] = "".join(p for _, p in got)
         else:
             bad.append((ln["text"], "".join(ln["moras"]), "".join(hira(m) for m, _ in got)))
     json.dump(result, open(dst, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"), sort_keys=True)

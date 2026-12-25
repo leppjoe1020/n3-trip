@@ -2,19 +2,27 @@
 import { writeFileSync } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { allLines, builtinCards, passages } from '../src/data/content.ts';
+import { allLines, builtinCards, listenLines, passages, wordItems } from '../src/data/content.ts';
 import { readBatches } from './lib.ts';
 import { align, parse, speakText } from '../src/core/ruby.ts';
 import { speakable } from '../src/core/prosody.ts';
 
-const seen = new Map<string, { text: string; say: string; moras: string[]; chunks: number[] }>();
+/** key：音檔索引用的名字。男聲另外合成一份，名字前面加 ♂。listen：聽解的句子，只比對讀音，不存音高 */
+const seen = new Map<string, { text: string; say: string; moras: string[]; chunks: number[]; key?: string; tone?: number; listen?: true }>();
 const extra = readBatches().flatMap(b => b.data.cards);
 // 單字也要：卡片正面和讀解生字會單獨播
-const words = [...builtinCards, ...extra, ...passages.flatMap(p => p.words)].map(w => align(w.kanji, w.kana) ?? w.kana);
+const words = [...builtinCards, ...extra, ...passages.flatMap(p => p.words), ...wordItems].map(w => align(w.kanji, w.kana) ?? w.kana);
 for (const jp of [...allLines(extra).map(l => l.jp), ...words]) {
   const chunks = parse(jp);
   const text = chunks.map(c => c.text).join('');
   if (!seen.has(text)) seen.set(text, { text, say: speakText(chunks), ...speakable(chunks) });
+}
+for (const n of ['いち。', 'に。', 'さん。', 'よん。']) seen.set(n, { text: n, say: n, ...speakable(parse(n)), listen: true });
+for (const { jp, who } of listenLines()) {
+  if (!jp) continue;
+  const chunks = parse(jp), text = chunks.map(c => c.text).join('');
+  const key = who === 'm' ? `♂${text}` : text;
+  if (!seen.has(key)) seen.set(key, { text, say: speakText(chunks), ...speakable(chunks), listen: true, ...(who === 'm' ? { key, tone: -5 } : {}) });
 }
 const out = process.argv[2] ?? 'lines.json';
 mkdirSync(dirname(out), { recursive: true });

@@ -57,11 +57,11 @@ const Icon = ({ on }: { on: boolean }) => (
   </svg>
 );
 
-export function Speak({ src, rate, id, children, className = 'btn btn-quiet btn-sm' }: { src: Markup; rate?: number; id?: string; children?: ReactNode; className?: string }) {
+export function Speak({ src, rate, id, who, children, className = 'btn btn-quiet btn-sm' }: { src: Markup; rate?: number; id?: string; who?: 'm' | 'f'; children?: ReactNode; className?: string }) {
   const key = id ?? `${src}@${rate ?? 1}`;
   const on = useSpeech().key === key;
   return (
-    <button type="button" className={className} aria-label={on ? '停止播放' : `播放：${plain(src)}`} onClick={() => (on ? stop() : void say(src, { rate, key }))}>
+    <button type="button" className={className} aria-label={on ? '停止播放' : `播放：${plain(src)}`} onClick={() => (on ? stop() : void say(src, { rate, key, who }))}>
       <Icon on={on} />
       {children}
     </button>

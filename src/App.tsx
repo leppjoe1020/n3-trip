@@ -19,11 +19,14 @@ const Anime = lazy(() => import('./modules/Anime.tsx').then(m => ({ default: m.A
 const Trip = lazy(() => import('./modules/Trip.tsx').then(m => ({ default: m.Trip })));
 const Studio = lazy(() => import('./modules/Studio.tsx').then(m => ({ default: m.Studio })));
 const Read = lazy(() => import('./modules/Read.tsx').then(m => ({ default: m.Read })));
+const Listen = lazy(() => import('./modules/Listen.tsx').then(m => ({ default: m.Listen })));
+const Quiz = lazy(() => import('./modules/Quiz.tsx').then(m => ({ default: m.Quiz })));
+const Exam = lazy(() => import('./modules/Exam.tsx').then(m => ({ default: m.Exam })));
 const Gaps = lazy(() => import('./modules/Gaps.tsx').then(m => ({ default: m.Gaps })));
 const Me = lazy(() => import('./modules/Me.tsx').then(m => ({ default: m.Me })));
 
 /** 停在這些頁面才計時；路線圖、清單、設定不算學習時間 */
-const studying = (page: Page, arg: string) => page === 'warmup' || page === 'cards' || page === 'anime' || page === 'studio' || ((page === 'trip' || page === 'gaps' || page === 'read') && arg !== '');
+const studying = (page: Page, arg: string) => page === 'warmup' || page === 'cards' || page === 'anime' || page === 'studio' || page === 'listen' || page === 'quiz' || (page === 'exam' && /^m\d-/.test(arg)) || ((page === 'trip' || page === 'gaps' || page === 'read') && arg !== '');
 
 export function App() {
   const { page, arg } = useRoute();
@@ -79,6 +82,9 @@ export function App() {
             {page === 'trip' && <Trip arg={arg} />}
             {page === 'studio' && <Studio arg={arg} />}
             {page === 'read' && <Read arg={arg} />}
+            {page === 'listen' && <Listen key={arg} arg={arg} />}
+            {page === 'quiz' && <Quiz />}
+            {page === 'exam' && <Exam arg={arg} />}
             {page === 'gaps' && <Gaps arg={arg} />}
             {page === 'me' && <Me />}
           </Suspense>

@@ -1,35 +1,44 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { STOPS, TERMINAL, daysUntil } from '../core/route.ts';
 import { lamp, mastery } from '../core/weakness.ts';
 import { missions, passages } from '../data/content.ts';
 import { TAGS } from '../data/types.ts';
 import { db } from '../store/db.ts';
+import { VERDICT } from '../core/forecast.ts';
+import { BACK_LIMIT, type Comeback } from '../core/pace.ts';
 import { FLOOR_SECONDS } from '../core/queue.ts';
-import { nextPassage } from '../core/reading.ts';
-import { useDay, useMissions, usePlan, useReads, useSettings, useTags, useToday } from '../store/hooks.ts';
-import { useLibrary } from '../store/library.ts';
+import { nextPassage, visible } from '../core/reading.ts';
+import { useForecast } from '../store/forecast.ts';
+import { useComeback, useDay, useMissions, usePlan, useReads, useSettings, useTags, useToday } from '../store/hooks.ts';
+import { learnedNew, totalNew, useLibrary } from '../store/library.ts';
+import { useOpen } from '../store/mock.ts';
 import { StationSign, lineVar, type LineColor } from '../ui/bits.tsx';
 import { InstallHint } from '../ui/InstallHint.tsx';
 import { useKeys } from '../ui/keys.ts';
 import { go } from '../ui/router.ts';
+import { Outlook } from './Outlook.tsx';
 
 export function Home() {
   const today = useToday();
   const p = usePlan();
-  const { examDate, setsPerDay } = useSettings();
+  const { examDate } = useSettings();
   const lib = useLibrary();
   const { seconds } = useDay();
   const [leaving, setLeaving] = useState(false);
-  const learned = useLiveQuery(() => db.cards.where('kind').equals('ctx').count(), [], 0);
-  const tomorrow = useLiveQuery(() => db.cards.where('state.due').equals(today + 1).filter(c => c.priority === 1 && c.status === 'active').count(), [today], 0);
+  const back = useComeback();
+  const learned = useLiveQuery(learnedNew, [], 0);
+  const tomorrow = useLiveQuery(() => db.cards.where('state.due').equals(today + 1).filter(c => c.priority === 1 && c.status === 'active' && c.kind !== 'listen' && c.kind !== 'quiz').count(), [today], 0);
   const first = useLiveQuery(async () => (await db.logs.limit(1).count()) === 0, [], false);
 
   const stop = p.next ? STOPS[p.next.station] : TERMINAL;
-  const mine = p.stops.filter(s => s.set === (p.next?.set ?? setsPerDay - 1));
+  const mine = p.stops.filter(s => s.set === (p.next?.set ?? p.sets - 1));
   const at = p.next ? mine.indexOf(p.next) : mine.length;
   const left = daysUntil(examDate, today);
 
+  const outlook = useForecast();
+  const verdict = outlook && VERDICT[outlook.level];
+  const toOutlook = (e: MouseEvent) => { e.preventDefault(); document.getElementById('outlook')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
   const depart = () => {
     if (leaving) return;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return go(stop.hash);
@@ -45,6 +54,7 @@ export function Home() {
   return (
     <>
       <InstallHint />
+      {back && <WelcomeBack back={back} done={!p.next} />}
       <section className="relative overflow-hidden bg-[var(--sky)]" aria-label="今天的路線">
         <Skyline />
         <div className="relative">
@@ -62,7 +72,7 @@ export function Home() {
           <div className="safe-x mx-auto grid max-w-[1080px] gap-x-8 gap-y-4 py-4 md:grid-cols-[auto_1fr_auto] md:items-center">
             <div className="flex items-center gap-4">
               <button type="button" onClick={depart} className="btn btn-go min-h-14 px-7 text-xl">{p.next ? '發車' : '再闖一關'}</button>
-              <p className="max-w-[15rem] text-sm leading-snug">{first ? '第一次來，先做 10 題暖身，弱點雷達就會出現。' : stop.what}</p>
+              <p className="max-w-[15rem] text-sm leading-snug">{back && p.next?.station === 'cards' ? '看幾張還記得的卡，約 4 分鐘' : first ? '第一次來，先做 10 題暖身，弱點雷達就會出現。' : stop.what}</p>
             </div>
             <ol className="flex min-w-0 items-start" aria-label={`第 ${p.set} 份的停靠站`}>
               {mine.map((s, i) => {
@@ -80,14 +90,33 @@ export function Home() {
             </ol>
             <p className="text-sm md:text-right">
               {left > 0 ? <>離考試還有 <b className="text-2xl tabular-nums leading-none">{left}</b> 天</> : left === 0 ? <b>今天就是考試日，准考證帶了嗎？</b> : <>考試日已過，<a href="#me" className="font-bold underline">設定下一次</a></>}
-              <span className="block text-sub">語境卡學過 {learned}／{lib.cards.length} 張{tomorrow > 0 && `，明天優先複習 ${tomorrow} 張`}</span>
+              {verdict && left >= 0 && <a href="#home" onClick={toOutlook} className="flex min-h-10 items-center gap-1 md:justify-end"><span>照這樣下去：<b className="underline">{verdict}</b></span></a>}
+              <span className="block text-sub">新教材學過 {learned}／{totalNew(lib)} 張{tomorrow > 0 && `，明天優先複習 ${tomorrow} 張`}</span>
               {seconds < FLOOR_SECONDS && <span className="block text-sub">練滿 3 分鐘，今天就算有來。</span>}
             </p>
           </div>
         </div>
       </section>
+      <Outlook f={outlook} />
       <Platforms />
     </>
+  );
+}
+
+/** 停了好幾天才回來：先講進度還在，再講今天只要做多少 */
+function WelcomeBack({ back, done }: { back: Comeback; done: boolean }) {
+  const { cards, fresh } = BACK_LIMIT[back.nth];
+  return (
+    <section aria-label="歡迎回來" className="border-t border-white/12 bg-lcd text-lcd-ink">
+      <div className="safe-x mx-auto max-w-[1080px] py-3">
+        <h2 className="font-bold text-[var(--tactile)]">{back.nth === 1 ? '歡迎回來' : '回來第二天，也輕一點'}</h2>
+        <p className="text-sm">
+          {done ? '今天這樣就夠了。明天再來一下，步調就回來了。'
+            : back.nth === 1 ? `停了 ${back.gap} 天，進度都還在。今天十分鐘就好：先看最多 ${cards} 張還記得的卡，再換 3 句台詞。積下來的會分好幾天排，不用一次還完。`
+              : `今天最多 ${cards} 張卡，其中 ${fresh} 張新的。明天回到平常的份量。`}
+        </p>
+      </div>
+    </section>
   );
 }
 
@@ -96,13 +125,14 @@ function Platforms() {
   const tags = useTags();
   const done = useMissions();
   const reads = useReads();
+  const shown = visible(passages, useOpen() ?? new Set());
   const weak = [...tags].filter(t => ['red', 'amber'].includes(lamp(t))).sort((a, b) => mastery(a) - mastery(b))[0];
   const nextMission = missions.find(m => !done.has(m.id)) ?? [...missions].sort((a, b) => done.get(a.id)!.stars - done.get(b.id)!.stars)[0];
   const rows: { n: number; line: LineColor; hash: string; title: string; body: string; live: string }[] = [
     { n: 1, line: 'gap', hash: 'warmup', title: '先補洞，再衝 N3', body: '10 題自適應暖身。答錯會往下找原因，並自動變成明天的補救卡。', live: weak ? `目前最該補：${TAGS[weak.tag].zh}` : '還沒有紀錄，先做一輪' },
     { n: 2, line: 'anime', hash: 'anime', title: '動漫→旅遊翻譯機', body: '把台詞換成課本形，再換成對店員說得出口的日文。', live: 'おい、トイレどこだ？' },
     { n: 3, line: 'trip', hash: 'trip', title: '獨旅現場模擬', body: '12 站對話。選答、打字、用說的都可以，逐字批改。', live: `${done.size ? `蓋了 ${done.size}／12 個章，` : ''}下一站：${nextMission.title_zh}` },
-    { n: 4, line: 'read', hash: 'read', title: '讀解', body: '公告、菜單、車票。答完才畫出關鍵句，每個錯的選項都說明是哪種陷阱。', live: reads ? `${reads.size ? `讀過 ${reads.size}／${passages.length} 篇，` : ''}下一篇：${nextPassage(passages, reads).title_zh}` : '' },
+    { n: 4, line: 'read', hash: 'read', title: '讀解', body: '公告、菜單、車票。答完才畫出關鍵句，每個錯的選項都說明是哪種陷阱。', live: reads ? `${reads.size ? `讀過 ${reads.size}／${shown.length} 篇，` : ''}下一篇：${nextPassage(shown, reads).title_zh}` : '' },
   ];
   return (
     <section aria-label="四個入口" className="safe-x mx-auto max-w-[1080px] py-8">

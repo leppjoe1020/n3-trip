@@ -4,9 +4,9 @@ import { LEVELS } from '../core/translate.ts';
 import { evidence, lineOfWord } from '../core/reading.ts';
 import { align, romaji } from '../core/ruby.ts';
 import { animeLines, missions } from '../data/content.ts';
-import { TAGS, TRAPS, type ContextCard, type GrammarTag, type Markup } from '../data/types.ts';
+import { TAGS, TRAPS, type ContextCard, type GrammarTag, type Markup, type WordItem } from '../data/types.ts';
 import type { CardRow } from '../store/db.ts';
-import { readQuestions, readWords, type Library } from '../store/library.ts';
+import { readQuestions, readWords, wordBook, type Library } from '../store/library.ts';
 import { StationSign, lineVar, type LineColor } from '../ui/bits.tsx';
 import { JP, Speak } from '../ui/jp.tsx';
 
@@ -57,7 +57,7 @@ export function contextFace(c: ContextCard): Face {
     audio: head,
     tag: c.grammar_tag,
     weight: ['kanji', 'keigo'].includes(TAGS[c.grammar_tag].axis) ? 0.7 : 0.3,
-    front: <StationSign big kanji={c.kanji} kana={c.kana} romaji={c.romaji} line={({ keigo: 'anime', kanji: 'trip', adverb: 'studio', adj: 'read', verb: 'card' } as const)[c.group]} zh={c.jlpt_level} />,
+    front: <StationSign big kanji={c.kanji} kana={c.kana} romaji={c.romaji} line={({ keigo: 'anime', kanji: 'trip', adverb: 'studio', adj: 'read', verb: 'card', grammar: 'gap' } as const)[c.group]} zh={c.jlpt_level} />,
     back: (
       <>
         <div className="flex items-start gap-2">
@@ -144,10 +144,25 @@ function animeFace(row: CardRow): Face | null {
   };
 }
 
+/** 單字表：正面是字，背面是意思和一句例句 */
+function bookFace(w: WordItem): Face {
+  const head = align(w.kanji, w.kana) ?? w.kana;
+  return {
+    label: w.kanji, audio: w.jp, weight: 0,
+    front: <StationSign big kanji={w.kanji} kana={w.kana} romaji={romaji(head)} line="studio" zh="N3 單字" />,
+    back: (
+      <Answer jp={head} zh={w.zh}>
+        <ul><Row line="studio" zh="例句" jp={w.jp} mean={w.jz} /></ul>
+      </Answer>
+    ),
+  };
+}
+
 /** 讀解的生字：正面看字，背面看它在文章裡怎麼用 */
 function wordFace(row: CardRow): Face | null {
   const hit = readWords.get(row.ref);
-  if (!hit) return null;
+  const own = wordBook.get(row.ref);
+  if (!hit) return own ? bookFace(own) : null;
   const { word: w, passage: p } = hit;
   const head = align(w.kanji, w.kana) ?? w.kana;
   const src = lineOfWord(p, w.kanji);
@@ -201,5 +216,6 @@ export function faceOf(row: Pick<CardRow, 'kind' | 'ref' | 'picked'>, lib: Libra
     case 'anime': return animeFace(row as CardRow);
     case 'word': return wordFace(row as CardRow);
     case 'read': return readFace(row as CardRow);
+    case 'listen': case 'quiz': return null; // 不在卡片頁複習
   }
 }

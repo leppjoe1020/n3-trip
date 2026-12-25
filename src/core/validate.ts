@@ -1,5 +1,5 @@
 // 內容檢查。命令列（npm run validate）、單元測試、App 內匯入都用同一份規則。
-import { ROLES, TAGS, TRAPS, type CardBatch, type ContextCard, type Passage, type SeedData, type Markup } from '../data/types.ts';
+import { ROLES, TAGS, TRAPS, type CardBatch, type ContextCard, type Passage, type SeedData, type ListenItem, type Markup, type QuizItem, type WordItem } from '../data/types.ts';
 import { evidence, lineOfWord, linesOf } from './reading.ts';
 import { align, missingReading, parse, plain, romaji, toHira } from './ruby.ts';
 import { diff } from './text.ts';
@@ -62,6 +62,17 @@ const headTokens = (c: ContextCard) => {
   return m === null ? null : parse(m).flatMap(x => x.toks).filter(t => t.r !== undefined && t.t !== '来');
 };
 
+/** 句型卡：口語縮約、活用後長得不一樣，也算有出現 */
+const GRAMMAR_FORMS: Record<string, RegExp> = {
+  ために: /ため/, ばかり: /ばか|ばっか/, からといって: /からといって|からって/, ようとする: /[うよこそとのぼもろごお]うと(し|す)/, ふりをする: /ふり(を)?(し|す)/, ということだ: /とのこと|ということ|ってこと/,
+  べきだ: /べき/, わけだ: /わけ/, ものだ: /もの|もん/, ことだ: /ことだ|ことです/, きれない: /[きりしみいちえけせてべめれ]き(れ|っ)|切れ/, かけ: /かけ/, がち: /がち/, っぽい: /っぽ/, 向け: /向け/, てたまらない: /[てで](たま[らりん]|仕方|しかた|しょうが)/,
+  ずにはいられない: /ずにはいられ/, てもかまわない: /[てで]もかま[わい]/, ような気がする: /ような気が/, つつある: /つつあ/, おそれがある: /おそれがあ/, ことになっている: /ことになって/, ことがある: /こと(が|も|くらい)あ/, に違いない: /に違い(な|あ)/, に決まっている: /に決まって/, とは限らない: /とは限/, しかない: /しか(な|あ)/, ことはない: /ことはな|ことはあ/, ないことはない: /ないことはな/,
+  がたい: /がた[いく]/, としたら: /としたら/, 一方だ: /一方/, てほしい: /[てで]ほし/, たがる: /たが/, なんて: /なんて|なんか/, だって: /だって|って/, とおり: /とおり|どおり/, にくい: /にく/, かける: /かけ/, はずがない: /はず[がは]?(ない|ねえ|ありません)/,
+  'どんなに〜ても': /(どんなに|いくら).*[てで]も/, 'ほど〜はない': /ほど.*は(ない|いない|いねえ|ありません)/, ようなら: /よう(なら|でしたら)/, てからでないと: /[てで]から(でないと|じゃねえと)/, をきっかけに: /きっかけ/, ところだった: /ところ(だった|でした)/,
+  ように言う: /ように(言|頼|伝)/, させてください: /[さら]せて(ください|くれ|いただけ)/, てしかたがない: /[てで](しかた|しょうが)/, ようと思う: /[うよこそとのぼもろごお]うと思/,
+};
+const showsGrammar = (head: string, text: string) => GRAMMAR_FORMS[head]?.test(text) ?? head.split('〜').filter(Boolean).every(x => text.includes(x));
+
 export function checkCard(x: unknown, r: Report, at = '?') {
   const c = x as ContextCard;
   const id = isText(c?.id) ? c.id : at;
@@ -71,7 +82,7 @@ export function checkCard(x: unknown, r: Report, at = '?') {
   if (r.errors.some(e => e.where === id && e.msg.startsWith('缺欄位'))) return;
 
   if (!/^[a-z0-9-]+$/i.test(c.id)) r.error(id, 'id 只能用英數字和 -');
-  if (!['verb', 'keigo', 'kanji', 'adverb', 'adj'].includes(c.group)) r.error(id, `group 不能是 ${c.group}`);
+  if (!['verb', 'keigo', 'kanji', 'adverb', 'adj', 'grammar'].includes(c.group)) r.error(id, `group 不能是 ${c.group}`);
   if (!['N5', 'N4', 'N3'].includes(c.jlpt_level)) r.error(id, `jlpt_level 不能是 ${c.jlpt_level}`);
   if (!(c.grammar_tag in TAGS)) r.error(id, `沒有 ${c.grammar_tag} 這個 grammar_tag`);
   if (!/^[ぁ-ゖァ-ヶー〜]+$/.test(c.kana)) r.error(id, `kana 只能寫假名：${c.kana}`);
@@ -91,6 +102,12 @@ export function checkCard(x: unknown, r: Report, at = '?') {
     if (!checkMarkup(e?.jp, `${id}.${k}`, r, true)) continue;
     checkZh(e.zh, `${id}.${k}.zh`, r);
     const toks = parse(e.jp).flatMap(x2 => x2.toks);
+    if (c.group === 'grammar') {
+      // ば〜ほど 的 ば 會變成 れば、えば，只看後半
+      const text = plain(e.jp);
+      if (!showsGrammar(c.kanji === 'ば〜ほど' ? 'ほど' : c.kanji, text)) r.error(`${id}.${k}`, `例句裡沒有 ${c.kanji}`);
+      continue;
+    }
     if (kanaHead !== null) {
       if (!toHira(plain(e.jp)).includes(kanaHead)) r.error(`${id}.${k}`, `例句裡沒有 ${c.kanji}`);
       continue;
@@ -135,6 +152,8 @@ export function checkPassages(ps: Passage[]): Report {
     checkMarkup(p.title, `${p.id}.title`, r);
     checkZh(p.title_zh, `${p.id}.title_zh`, r);
     checkZh(p.place_zh, `${p.id}.place_zh`, r);
+    const size0 = { short: [80, 280], compare: [170, 480], search: [170, 480], mid: [260, 430], long: [430, 680] }[p.kind];
+    const wantQ = { short: 2, compare: 3, search: 3, mid: 3, long: 4 }[p.kind];
     if (p.docs.length !== (p.kind === 'compare' ? 2 : 1)) r.error(p.id, `${p.kind} 的文件數不對：${p.docs.length}`);
     for (const d of p.docs) { checkMarkup(d.from, `${p.id}.from`, r); checkZh(d.from_zh, `${p.id}.from_zh`, r); }
     for (const l of linesOf(p)) {
@@ -146,9 +165,9 @@ export function checkPassages(ps: Passage[]): Report {
     const cols = new Set(linesOf(p).filter(l => l.kind === 't').map(l => l.jp.length));
     if (cols.size > 1) r.error(p.id, '表格每一列的欄數不同');
     const size = linesOf(p).flatMap(l => l.jp).map(plain).join('').length;
-    const [lo, hi] = p.kind === 'short' ? [80, 280] : [170, 480];
+    const [lo, hi] = size0;
     if (size < lo || size > hi) r.warn(p.id, `文章 ${size} 字，建議 ${lo}–${hi}`);
-    if (p.questions.length !== (p.kind === 'short' ? 2 : 3)) r.error(p.id, `題數不對：${p.questions.length}`);
+    if (p.questions.length !== wantQ) r.error(p.id, `題數不對：${p.questions.length}`);
     p.questions.forEach((q, i) => {
       checkMarkup(q.ask, q.id, r);
       checkZh(q.zh, `${q.id}.zh`, r);
@@ -174,6 +193,99 @@ export function checkPassages(ps: Passage[]): Report {
   }
   const n = spots.reduce((a, b) => a + b, 0);
   if (n >= 16 && Math.min(...spots) < n * 0.15) r.error('讀解', `正解的位置太集中：${spots.join('、')}`);
+  return r;
+}
+
+/** 單字表：讀音對得上、例句真的用到這個字、不和語境卡或讀解生字重複 */
+export function checkWords(ws: WordItem[], taken: Map<string, string>): Report {
+  const r = new Report();
+  const seen = new Map(taken);
+  for (const w of ws) {
+    const at = `單字 ${w.kanji}`;
+    const head = align(w.kanji, w.kana);
+    if (head === null) r.error(at, `漢字和假名對不上：${w.kanji}／${w.kana}`);
+    checkZh(w.zh, at, r);
+    checkZh(w.jz, `${at} 例句中文`, r);
+    if (seen.has(w.kanji)) r.error(at, `已經收錄在 ${seen.get(w.kanji)}`);
+    seen.set(w.kanji, '單字表');
+    if (!checkMarkup(w.jp, at, r, true) || head === null) continue;
+    const key = parse(w.jp).flatMap(c => c.toks).filter(t => t.key);
+    for (const h of parse(head).flatMap(c => c.toks).filter(t => t.r !== undefined)) {
+      // 長一點的詞字典會拆成好幾段（具体＋的），所以接起來比
+      if (!key.map(t => t.t).join('').includes(h.t)) r.error(at, `例句標出來的不是這個字：缺「${h.t}」`);
+      else if (!key.map(t => t.r ?? t.t).join('').includes(h.r!)) r.error(at, `「${h.t}」標成 ${key.map(t => t.r ?? t.t).join('')}，應該有 ${h.r}`);
+    }
+    if (!/\p{Script=Han}/u.test(w.kanji) && !key.map(t => t.t).join('').includes(w.kanji)) r.error(at, '例句標出來的不是這個字');
+    const n = plain(w.jp).length;
+    if (n > 34) r.warn(at, `例句 ${n} 字，單字例句建議 34 字以內`);
+  }
+  return r;
+}
+
+/** 聽解：選項數量、剛好一個正解、每個錯的都說明是哪種陷阱 */
+export function checkListening(xs: ListenItem[]): Report {
+  const r = new Report();
+  const ids = new Set<string>();
+  for (const x of xs) {
+    if (ids.has(x.id)) r.error(x.id, 'id 重複');
+    ids.add(x.id);
+    const want = x.type === 'say' || x.type === 'reply' ? 3 : 4;
+    if (x.options.length !== want) r.error(x.id, `${x.type} 要有 ${want} 個選項，現在 ${x.options.length} 個`);
+    if (x.options.filter(o => o.ok).length !== 1) r.error(x.id, '正解要剛好一個');
+    if (new Set(x.options.map(o => plain(o.text))).size !== x.options.length) r.error(x.id, '選項重複');
+    if (x.type !== 'reply') { checkMarkup(x.intro.jp, `${x.id}.intro`, r); checkZh(x.intro.zh, `${x.id}.intro.zh`, r); }
+    if (['task', 'point', 'gist'].includes(x.type)) {
+      if (!x.ask) r.error(x.id, '沒有問題');
+      if (!x.lines.length) r.error(x.id, '沒有對話');
+      if (!x.tip) r.error(x.id, '沒有寫怎麼聽');
+      const n = x.lines.map(l => plain(l.jp)).join('').length;
+      if (n < 70 || n > 260) r.warn(x.id, `對話 ${n} 字，建議 70–260`);
+    }
+    if (x.type === 'reply' && x.lines.length !== 1) r.error(x.id, '即時応答只有一句話');
+    if (x.ask) { checkMarkup(x.ask.jp, `${x.id}.ask`, r); checkZh(x.ask.zh, `${x.id}.ask.zh`, r); }
+    x.lines.forEach((l, i) => { checkMarkup(l.jp, `${x.id}.${i}`, r); checkZh(l.zh, `${x.id}.${i}.zh`, r); });
+    for (const o of x.options) {
+      checkMarkup(o.text, x.id, r);
+      checkZh(o.why, `${x.id} ${plain(o.text)}`, r);
+      if (o.ok === !!o.trap) r.error(x.id, `${plain(o.text)}：正解不寫陷阱，錯的一定要寫`);
+      if (o.trap && !(o.trap in TRAPS)) r.error(x.id, `沒有 ${o.trap} 這種陷阱`);
+    }
+  }
+  return r;
+}
+
+/** 考題：四個選項、剛好一個正解、解析有寫、題目裡真的有要考的字或空格 */
+export function checkQuiz(xs: QuizItem[]): Report {
+  const r = new Report();
+  const ids = new Set<string>();
+  const spots = [0, 0, 0, 0];
+  for (const x of xs) {
+    if (ids.has(x.id)) r.error(x.id, 'id 重複');
+    ids.add(x.id);
+    if (x.options.length !== 4) { r.error(x.id, `要有四個選項，現在 ${x.options.length} 個`); continue; }
+    if (x.options.filter(o => o.ok).length !== 1) r.error(x.id, '正解要剛好一個');
+    else spots[x.options.findIndex(o => o.ok)]++;
+    if (new Set(x.options.map(o => plain(o.text))).size !== 4) r.error(x.id, '選項重複');
+    checkZh(x.why, `${x.id}.why`, r);
+    if (x.passage) {
+      if (!x.passage.some(l => plain(l.jp).includes(`（${'①②③④⑤'[x.blank! - 1]}）`))) r.error(x.id, `文章裡沒有第 ${x.blank} 個空格`);
+      x.passage.forEach((l, i) => { checkMarkup(l.jp, `${x.id}.p${i}`, r); checkZh(l.zh, `${x.id}.p${i}.zh`, r); });
+    } else {
+      const gap = ['bunmyaku', 'bunpo', 'narabe'].includes(x.type);
+      checkMarkup(x.jp, x.id, r, ['yomi', 'hyoki', 'iikae'].includes(x.type));
+      checkZh(x.zh, `${x.id}.zh`, r);
+      if (gap !== plain(x.jp).includes('（　）')) r.error(x.id, gap ? '題目沒有空格' : '這種題型不該有空格');
+    }
+    if (x.type === 'yomi') {
+      const key = parse(x.jp).flatMap(c => c.toks).filter(t => t.key).map(t => t.r ?? t.t).join('');
+      const right = x.options.find(o => o.ok)?.text;
+      if (right !== key) r.error(x.id, `正解寫 ${right}，題目標的是 ${key}`);
+    }
+    if (x.type === 'narabe' && (x.order?.length !== 4 || !x.star || x.star > 4)) r.error(x.id, '重組題要有四塊和 ★ 的位置');
+    if (!['yomi', 'hyoki'].includes(x.type)) x.options.forEach(o => checkMarkup(o.text, x.id, r));
+  }
+  const n = spots.reduce((a, b) => a + b, 0);
+  if (n >= 40 && Math.min(...spots) < n * 0.15) r.error('考題', `正解的位置太集中：${spots.join('、')}`);
   return r;
 }
 

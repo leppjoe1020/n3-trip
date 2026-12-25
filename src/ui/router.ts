@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 
-export type Page = 'home' | 'warmup' | 'anime' | 'trip' | 'cards' | 'studio' | 'read' | 'gaps' | 'me';
-const PAGES: Page[] = ['home', 'warmup', 'anime', 'trip', 'cards', 'studio', 'read', 'gaps', 'me'];
+export type Page = 'home' | 'warmup' | 'anime' | 'trip' | 'cards' | 'studio' | 'read' | 'gaps' | 'me' | 'listen' | 'quiz' | 'exam';
+const PAGES: Page[] = ['home', 'warmup', 'anime', 'trip', 'cards', 'studio', 'read', 'gaps', 'me', 'listen', 'quiz', 'exam'];
 
 /** 網址用單純的 #名稱：#trip、#trip-m03、#studio-shadow */
 export function parseHash(hash: string): { page: Page; arg: string } {

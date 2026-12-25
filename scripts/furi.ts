@@ -4,21 +4,53 @@ import { createRequire } from 'node:module';
 import { align, toHira } from '../src/core/ruby.ts';
 import { chunker, type Token } from './chunk.ts';
 import { withCounts } from './count.ts';
+import { ROLES } from '../src/data/types.ts';
 
 export interface Furi { markup: string; unsure: string[]; auto: [word: string, reading: string][] }
 /** 字典裡的舊寫法或不合這裡用法的讀音 */
 const FIX: Record<string, Record<string, string>> = { 預: { あづ: 'あず' }, 後: { のち: 'あと' }, 私: { わたくし: 'わたし' }, 日本: { にっぽん: 'にほん' } };
+/** 字典常讀錯、但看前後文就能確定的，先補上讀音。原稿已經寫了 [讀音] 的不動 */
+const SEN: Record<string, string> = { '': '', 千: 'せん', 一千: 'いっせん', 二千: 'にせん', 四千: 'よんせん', 五千: 'ごせん', 七千: 'ななせん', 九千: 'きゅうせん' };
+const COMMON: [RegExp, string | ((...m: string[]) => string)][] = [
+  [/何(?=(?:です|でも|で[^、]|でし|の[^か]|とか))/gu, '何[なん]'],
+  [/(?<=(?<!いつ)の)間(?=[、にはもずで])/gu, '間[あいだ]'],
+  [/(?<![\p{Script=Han}])行(?=っ[てた])/gu, '行[い]'],
+  [/何(?=と言|だと思)/gu, '何[なん]'],
+  [/今日中(?!\[)/gu, '今日中[きょうじゅう]'],
+  // 百、千 的連濁：字典一律唸成 はちひゃく、さんせん
+  [/(?<![\p{Script=Han}\d])([一二四五七九]?千)?([三六八])百(?:(円)(?!\[)|(?![\[\p{Script=Han}]))/gu, (_: string, sen = '', n: string, yen = '') => `${sen}${n}百${yen}[${SEN[sen as string]}${{ 三: 'さんびゃく', 六: 'ろっぴゃく', 八: 'はっぴゃく' }[n]}${yen && 'えん'}]`],
+  [/(?<![\p{Script=Han}\d])([三八])千(?:(円)(?!\[)|(?![\[\p{Script=Han}]))/gu, (_: string, n: string, yen = '') => `${n}千${yen}[${n === '三' ? 'さんぜん' : 'はっせん'}${yen && 'えん'}]`],
+  [/旅行会社(?!\[)/gu, '旅行会社[りょこうがいしゃ]'],
+  [/(?<=[一二三四五六七八九十]時)半(?!\[)/gu, '_半[はん]'],
+  [/一回戦(?!\[)/gu, '一回戦[いっかいせん]'],
+  // 以下是兩套字典都讀錯、逐句審稿時才找到的
+  [/日本人(?!\[)/gu, '日本人[にほんじん]'],
+  [/(一日|今夜|一晩|一年)中(?!\[)/gu, (_: string, a: string) => `${a}中[${{ 一日: 'いちにち', 今夜: 'こんや', 一晩: 'ひとばん', 一年: 'いちねん' }[a]}じゅう]`],
+  [/(?<![一二三四五六七八九])([何百])([本匹杯])(?!\[)/gu, (_: string, n: string, c: string) => `${n}${c}[${n === '何' ? `なん${{ 本: 'ぼん', 匹: 'びき', 杯: 'ばい' }[c]}` : `ひゃっ${{ 本: 'ぽん', 匹: 'ぴき', 杯: 'ぱい' }[c]}`}]`],
+  [/(?<=歩いて|およそ|あと|約|で)十分(?![\[\p{Script=Han}])/gu, '十分[じゅっぷん]'],
+  [/(?<![一二三四五六七八九])十分(?=だけ|後|前|かか|ぐらい|くらい|ほど|程度)/gu, '十分[じゅっぷん]'],
+  [/(?<=[雨雪]が)降(?=り)/gu, '降[ふ]'],
+  [/(?<=お)降(?=りの)/gu, '降[お]'],
+  [/(?<=お)入(?=り(?:いた|くだ|にな))/gu, '入[はい]'],
+  [/(?<=[あこその]の|次の)角(?=[のをでに])/gu, '角[かど]'],
+  [/(?<=[るたい])方(?=[はがも、])/gu, '方[かた]'],
+  [/国(?=[にへ]帰)/gu, '国[くに]'],
+  [/(?<!\p{Script=Han})出口(?!\[)/gu, '出口[でぐち]'],
+  [/(?<=[日のい、。])船(?=[はがをにで])/gu, '_船[ふね]'],
+];
 const BASE = /[\p{Script=Han}々〆0-9０-９A-Za-z]/u;
-const SRC = /([\p{Script=Han}々〆0-9０-９A-Za-z]+)\[([^\]]+)\]|\^([^/{}|]+)|([/{}])|([\s\S])/gu;
+/** ^功能 後面可以直接接下文：作るのに^目的手間が。長的先比，免得 主題 只比到 主 */
+const SRC = new RegExp(`([\\p{Script=Han}々〆0-9０-９A-Za-z]+)\\[([^\\]]+)\\]|\\^(${[...ROLES].sort((a, b) => b.length - a.length).join('|')})|([/{}])|([\\s\\S])`, 'gu');
 
-export async function loadFuri(): Promise<(src: string) => Furi> {
+/** solid：句型卡。{…} 裡面是一個整體（に/対して 不拆），也不替它標助詞功能 */
+export async function loadFuri(): Promise<(src: string, solid?: boolean) => Furi> {
   const require = createRequire(import.meta.url);
   const kuromoji = require('kuromoji') as { builder(o: { dicPath: string }): { build(f: (e: Error | null, t: { tokenize(s: string): Token[] }) => void): void } };
   const tok = await new Promise<{ tokenize(s: string): Token[] }>((ok, no) =>
     kuromoji.builder({ dicPath: new URL('../node_modules/kuromoji/dict', import.meta.url).pathname }).build((e, t) => (e ? no(e) : ok(t))));
 
-  return raw => {
-    const src = withCounts(raw);
+  return (raw, solid = false) => {
+    const src = withCounts(COMMON.reduce((x, [re, to]) => (typeof to === 'string' ? x.replace(re, to) : x.replace(re, to)), raw));
     let plain = '';
     const marks = new Map<number, string>(); // 位置 → 插在那個字前面的符號
     const runs: { at: number; end: number; r: string; hand: boolean }[] = [];
@@ -44,7 +76,11 @@ export async function loadFuri(): Promise<(src: string) => Furi> {
     const tokens = tok.tokenize(plain);
     if (!src.includes('/')) {
       // 順序是：收尾的 } 和功能、分界、開頭的 {
+      const keys: [number, number][] = [];
+      if (solid) { let a = -1; for (const [k, v] of [...marks].sort((x, y) => x[0] - y[0])) for (const ch of v) if (ch === '{') a = k; else if (ch === '}') keys.push([a, k]); }
       for (const c of chunker(tokens)) {
+        if (keys.some(([a, b]) => c.at > a && c.at < b)) continue;
+        if (keys.some(([, b]) => c.at === b || (c.at === b + 1 && /[、。]/.test(plain[b])))) c.role = undefined;
         const have = marks.get(c.at) ?? '';
         const close = have.replace(/\{/g, ''), open = have.includes('{') ? '{' : '';
         const last = c.at === plain.length;

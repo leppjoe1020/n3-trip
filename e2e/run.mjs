@@ -40,6 +40,8 @@ async function test(name, opts, fn) {
 const ok = (v, msg) => { if (!v) throw new Error(msg); };
 const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}：預期 ${JSON.stringify(b)}，實際 ${JSON.stringify(a)}`);
 const open = async (ctx, hash = '') => { const p = await ctx.newPage(); p.setDefaultTimeout(9000); await p.goto(URL_ + hash); await p.waitForSelector('main h1'); return p; };
+/** 卡片頁上寫的「還有幾張」。每天放幾張新的會隨離考試天數改變，不能寫死 */
+const inQueue = async p => Number(/還有 (\d+) 張/.exec(await p.locator('main header').innerText())[1]);
 const go = (p, hash) => p.evaluate(h => { location.hash = h; }, hash);
 /** 用真的觸控事件拖一段。from 不給就從卡片中間開始 */
 const drag = async (p, cdp, from, dx, dy, pause = 12, steps = 8, rest = 450) => {
@@ -56,6 +58,26 @@ const table = (p, name) => p.evaluate(n => new Promise((res, rej) => {
   r.onerror = () => rej(r.error);
   r.onsuccess = () => { const q = r.result.transaction(n).objectStore(n).getAll(); q.onsuccess = () => { r.result.close(); res(q.result); }; };
 }), name);
+
+/** 直接寫進資料庫，再重新整理：用來模擬「已經練了一陣子」 */
+const seed = async (p, rows) => {
+  await p.evaluate(x => new Promise((res, rej) => {
+    const r = indexedDB.open('n3trip');
+    r.onerror = () => rej(r.error);
+    r.onsuccess = () => {
+      const t = r.result.transaction(Object.keys(x), 'readwrite');
+      for (const [name, list] of Object.entries(x)) for (const row of list) t.objectStore(name).put(row);
+      t.oncomplete = () => { r.result.close(); res(); };
+      t.onerror = () => rej(t.error);
+    };
+  }), rows);
+  await p.reload();
+  await p.waitForSelector('main h1');
+};
+const todayOf = p => p.evaluate(() => { const d = new Date(Date.now() - 4 * 3_600_000); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000); });
+const dataOf = f => JSON.parse(readFileSync(`src/data/${f}.json`, 'utf8'));
+const dayRow = (day, newCards = 7) => ({ day, seconds: 900, done: { cards: 1 }, newCards, ok: 20, ng: 3 });
+const cardRow = (ref, due, interval, last) => ({ id: `ctx:${ref}`, kind: 'ctx', ref, state: { interval, ease: 2.3, reps: 3, lapses: 0, due, last }, priority: 0, status: 'active', addedAt: 0 });
 
 await test('鍵盤翻卡：空白鍵翻面、1–4 評分，按住或連按只算一次', {}, async ctx => {
   const p = await open(ctx, '#cards');
@@ -81,8 +103,17 @@ await test('鍵盤翻卡：空白鍵翻面、1–4 評分，按住或連按只�
   eq((await table(p, 'logs')).map(l => l.grade), [0, 3], '紀錄');
 });
 
+/** 一天一份時，一輪會放 6 張新的，夠滑一輪 */
+const oneSet = async (ctx, hash) => {
+  const p = await open(ctx, '#me');
+  await p.locator('[aria-label="每天幾份"] button', { hasText: '1' }).click();
+  await p.waitForSelector('[aria-label="每天幾份"] button[aria-pressed="true"]:text("1")');
+  await go(p, hash);
+  await p.waitForSelector('text=點一下翻面');
+  return p;
+};
 await test('手機滑動：往右記得、往左忘了，滑不夠會彈回來', PHONE, async ctx => {
-  const p = await open(ctx, '#cards');
+  const p = await oneSet(ctx, '#cards');
   const cdp = await ctx.newCDPSession(p);
   const swipe = (dx, pause = 12, steps = 8) => drag(p, cdp, null, dx, 0, pause, steps);
   const flip = async () => { await p.locator('article button', { hasText: '點一下翻面' }).tap(); await p.waitForSelector('[aria-label="評分"]'); };
@@ -279,6 +310,112 @@ await test('讀解：先答題才畫線，錯的說明是哪種陷阱，生字�
   await p.waitForSelector(`text=讀解：${quiz.title_zh}`);
 });
 
+await test('聽解：先播放才能作答，答完才看得到逐句稿，錯的隔天再出現；沒有日語語音也聽得到', PHONE, async ctx => {
+  const p = await open(ctx, '#listen');
+  await p.waitForSelector('text=第 1／4 題');
+  ok(await p.locator('main ol button').first().isDisabled(), '還沒播放不能作答');
+  await p.getByRole('button', { name: '開始播放' }).tap();
+  await p.waitForSelector('text=旁白', { timeout: 8000 });
+  await p.waitForSelector('main ol button:not([disabled])');
+  eq(await p.locator('text=逐句對照').count(), 0, '作答前不能露出逐句稿');
+  await p.locator('main ol button').first().tap();
+  await p.waitForSelector('text=逐句對照');
+  eq(await p.locator('text=這台裝置現在播不出日語').count(), 0, '改播內建音檔');
+  await p.getByRole('button', { name: '下一題' }).tap();
+  await p.waitForSelector('text=第 2／4 題');
+  const rows = (await table(p, 'cards')).filter(c => c.kind === 'listen');
+  eq(rows.length, 1, '存下來');
+  await go(p, 'cards');
+  await p.waitForSelector('text=點一下翻面');
+  eq(await p.locator('text=這張卡的內容已經被移除').count(), 0, '聽解題不會混進卡片頁');
+});
+
+await test('考題：作答前不洩漏讀音，六題做完算一站', PHONE, async ctx => {
+  const p = await open(ctx, '#quiz');
+  for (let i = 1; i <= 6; i++) {
+    await p.waitForSelector(`text=第 ${i}／6 題`);
+    if (/漢字讀音/.test(await p.locator('main header').innerText())) eq(await p.locator('main rt').count(), 0, '讀音題不能標假名');
+    await p.locator('main ol button').first().tap();
+    await p.waitForSelector('main ol >> text=正解');
+    await p.getByRole('button', { name: i < 6 ? '下一題' : '看結果' }).tap();
+  }
+  await p.waitForSelector('text=考題完成');
+  eq((await table(p, 'days'))[0].done.quiz, 1, '算一站');
+  eq((await table(p, 'cards')).filter(c => c.kind === 'quiz').length, 6, '六題都排進複習');
+});
+
+await test('模擬考：計時、中途離開接著做、交卷後看得到範圍和補強方向', PHONE, async ctx => {
+  const p = await open(ctx, '#exam');
+  await p.locator('a[href="#exam-m1-vocab"]').tap();
+  await p.getByRole('button', { name: '開始計時' }).tap();
+  await p.waitForSelector('[role="timer"]');
+  eq(await p.locator('main rt').count(), 0, '考試中不標假名');
+  for (let i = 0; i < 3; i++) { await p.locator('main ol button').nth(1).tap(); await p.getByRole('button', { name: '下一題' }).tap(); }
+  await p.waitForSelector('text=4／18');
+  // 草稿是非同步寫進資料庫的，等它真的寫好才重新整理
+  for (let i = 0; i < 40 && (await table(p, 'kv')).find(x => x.key === 'mockDraft')?.value['m1.vocab']?.at !== 3; i++) await p.waitForTimeout(50);
+  await p.reload();
+  await p.getByRole('button', { name: /接著做/ }).tap();
+  await p.waitForSelector('text=4／18');
+  await p.getByRole('button', { name: '第 18 題，還沒答' }).tap();
+  await p.getByRole('button', { name: /交卷（還有 15 題沒答）/ }).tap();
+  await p.waitForSelector('text=的成績');
+  await p.waitForSelector('text=接下來一週先補這些');
+  const kv = (await table(p, 'kv')).find(x => x.key === 'mock');
+  eq(kv.value.m1.vocab.picks.filter(x => x !== null).length, 3, '答案有存');
+  await p.getByRole('button', { name: /看解析/ }).tap();
+  await p.waitForSelector('text=沒有作答');
+  await go(p, 'exam');
+  await p.waitForSelector('a[href="#exam-m1-result"]');
+  await go(p, 'exam-m1-read');
+  await p.getByRole('button', { name: '開始計時' }).tap();
+  for (const n of [13, 15, 18]) {
+    await p.getByRole('button', { name: new RegExp(`^第 ${n} 題`) }).tap();
+    await p.waitForSelector(`text=${n}／20`);
+    ok(await p.locator('.paper .jp').count() > 0, `第 ${n} 題要看得到文章`);
+    eq([await p.locator('main rt').count(), await p.locator('main button.chunk').count()], [0, 0], `第 ${n} 題的文章不標假名，也不能偷看`);
+  }
+});
+
+await test('首頁：題目不夠時說不準；夠了就估得出範圍，還會說差在哪', PHONE, async ctx => {
+  const p = await open(ctx);
+  await p.waitForSelector('text=照這樣下去，七月會不會過？');
+  eq(await p.locator('#outlook + p').innerText(), '還說不準', '還沒做題');
+  const today = await todayOf(p);
+  let id = 0;
+  const log = (card, grade, from) => ({ id: ++id, at: (today - 3) * 86_400_000 + id, day: today - 3, card, grade, ms: 1, elapsed: 0, from });
+  await seed(p, {
+    days: Array.from({ length: 12 }, (_, i) => dayRow(today - i * 2, 4)),
+    logs: [
+      ...dataOf('quiz').filter(x => x.use === 'p').slice(0, 20).map(x => log(`quiz:${x.id}`, 2, 'quiz')),
+      ...dataOf('passages').filter(x => !x.use).slice(0, 8).flatMap(x => x.questions).map(q => log(`read:${q.id}`, 2, 'read')),
+      ...dataOf('listening').filter(x => x.use === 'p').slice(0, 16).map((x, i) => log(`listen:${x.id}`, i % 2 ? 2 : 0, 'listen')),
+    ],
+  });
+  await p.waitForSelector('text=考前估計總分');
+  ok(/機會/.test(await p.locator('#outlook + p').innerText()), '兩科強、一科弱：要有結論');
+  await p.waitForSelector('text=聽解最弱');
+  await p.waitForSelector('text=/最近 2[0-9] 天來了 12 天/');
+  await p.locator('summary', { hasText: '怎麼估的' }).tap();
+  await p.waitForSelector('text=不要看單一數字');
+});
+
+await test('中斷兩週後回來：先說進度還在，只排十分鐘、二十張還記得的卡', PHONE, async ctx => {
+  const p = await open(ctx);
+  const today = await todayOf(p);
+  const refs = ['b002', 'b003', 'b004', 'b005'].flatMap(b => JSON.parse(readFileSync(`src/data/batches/${b}.json`, 'utf8')).cards.map(c => c.id)).slice(0, 150);
+  await seed(p, { days: Array.from({ length: 20 }, (_, i) => dayRow(today - 15 - i)), cards: refs.map((r, i) => cardRow(r, today - 14 + (i % 14), 1 + (i % 25), today - 15)) });
+  await p.waitForSelector('text=歡迎回來');
+  await p.waitForSelector('text=停了 14 天，進度都還在');
+  await p.waitForSelector('text=來過 20 天');
+  eq(await p.locator('ol[aria-label="第 1 份的停靠站"] li').count(), 2, '今天只有兩站');
+  await p.getByRole('button', { name: '發車' }).tap();
+  await p.waitForSelector('text=點一下翻面');
+  eq(await inQueue(p), 20, '積了 150 張，今天只看 20 張');
+  await p.getByRole('button', { name: '先到這裡' }).tap();
+  await p.waitForSelector('text=/還有 1[0-9]+ 張積著，不急/');
+});
+
 await test('兩個分頁：這邊作答，那邊立刻更新', {}, async ctx => {
   const a = await open(ctx, '#gaps-g07'), b = await open(ctx, '#me');
   await b.waitForSelector('text=弱點雷達');
@@ -320,8 +457,9 @@ await test('沒有 IndexedDB：改用記憶體，照樣能用並提醒', {}, asy
   await p.waitForSelector('text=這個視窗不能存檔');
   await p.keyboard.press(' ');
   await p.waitForSelector('[aria-label="評分"]');
+  const left = await inQueue(p);
   await p.keyboard.press('3');
-  await p.waitForSelector('text=還有 5 張');
+  await p.waitForSelector(`text=還有 ${left - 1} 張`);
   await go(p, 'me');
   await p.waitForSelector('text=目前是暫存模式');
 });
@@ -352,7 +490,7 @@ await test('沒有日語語音：改播內建音檔；離線重開也能用、�
   await p.waitForSelector('button[aria-label="停止播放"]', { timeout: 6000 });
   await p.waitForSelector('button[aria-label="停止播放"]', { state: 'detached', timeout: 12_000 });
   eq(await p.locator('text=這台裝置現在播不出日語').count(), 0, '離線也播得出來');
-  for (const h of ['home', 'warmup', 'cards', 'anime', 'trip-m07', 'studio-shadow', 'studio-dictation', 'studio-split', 'gaps', 'me']) { await go(p, h); await p.waitForSelector('main h1'); await p.waitForTimeout(150); eq(await p.locator('text=這一頁出錯了').count(), 0, `離線開 #${h}`); }
+  for (const h of ['home', 'warmup', 'cards', 'anime', 'trip-m07', 'studio-shadow', 'studio-dictation', 'studio-split', 'listen', 'quiz', 'exam', 'gaps', 'me']) { await go(p, h); await p.waitForSelector('main h1'); await p.waitForTimeout(150); eq(await p.locator('text=這一頁出錯了').count(), 0, `離線開 #${h}`); }
 });
 
 await test('拆句：沒有日語語音時，點單一詞塊也有聲音，倒疊能中途停止', {}, async ctx => {
@@ -428,9 +566,11 @@ await test('匯入內容包：有錯擋下來，通過才加入，當天就排�
 
 await test('備份：下載、還原，壞檔擋下來', { acceptDownloads: true }, async ctx => {
   const p = await open(ctx, '#cards');
+  await p.waitForSelector('text=點一下翻面');
+  const left = await inQueue(p);
   await p.keyboard.press(' ');
   await p.keyboard.press('3');
-  await p.waitForSelector('text=還有 5 張');
+  await p.waitForSelector(`text=還有 ${left - 1} 張`);
   await go(p, 'me');
   const [dl] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: '下載備份' }).click()]);
   const file = await dl.path();
@@ -468,7 +608,7 @@ await test('每一頁在 320、390、700、1200 px 都沒有左右捲動', {}, a
     await p.setViewportSize({ width: w, height: 800 });
     for (const mode of ['標假名', '標羅馬拼音', '純漢字盲測，不標讀音']) {
       await p.getByRole('button', { name: mode }).click();
-      for (const h of ['home', 'warmup', 'cards', 'anime', 'trip', 'trip-m09', 'studio-shadow', 'studio-dictation', 'studio-split', 'gaps', 'gaps-g11', 'me']) {
+      for (const h of ['home', 'warmup', 'cards', 'anime', 'trip', 'trip-m09', 'studio-shadow', 'studio-dictation', 'studio-split', 'listen', 'quiz', 'exam', 'exam-m1-read', 'read', 'read-r01', 'gaps', 'gaps-g11', 'me']) {
         await go(p, h);
         await p.waitForTimeout(90);
         const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);

@@ -86,13 +86,14 @@ export const moras = (s: string) =>
  * 入 只在 入れる（はいれる）時改：入って 改成假名會被唸成「わいって」。
  * 清單來自 scripts/prosody.py 的比對結果，擴充資料時遇到新的就加在這裡。
  */
-type Fix = { r: string; after?: RegExp; before?: RegExp };
+/** say：改送這個字串，不寫就送讀音。にはいれ 會被當成「には＋いれ」，所以改用片假名 */
+type Fix = { r: string; after?: RegExp; before?: RegExp; say?: string };
 export const MISREAD: Record<string, Fix | Fix[]> = {
-  入: { r: 'はい', after: /^れ/ }, 辛: [{ r: 'から' }, { r: 'つら' }], 開: { r: 'あ' }, 降: { r: 'ふ' }, 空: { r: 'す' }, 届: { r: 'とど' },
+  入: [{ r: 'はい', after: /^れ/, before: /に$/, say: 'ハイ' }, { r: 'はい', after: /^れ/ }], 辛: [{ r: 'から' }, { r: 'つら' }], 開: { r: 'あ' }, 降: [{ r: 'ふ' }, { r: 'お', after: /^りの/ }], 空: { r: 'す' }, 届: { r: 'とど' },
   家: { r: 'いえ' }, 寒: { r: 'さむ' }, 書: { r: 'か' }, 帰: { r: 'かえ' }, 何: { r: 'なん' }, 私: { r: 'わたくし' },
-  中: { r: 'なか' }, 外: { r: 'そと', after: /^[にへ]/ }, 光: { r: 'ひかり' }, 後: { r: 'あと' }, 方: { r: 'かた', before: /の$/ }, 五分: { r: 'ごふん' },
+  中: { r: 'なか' }, 外: { r: 'そと', after: /^[にへ]/ }, 光: { r: 'ひかり' }, 後: { r: 'あと' }, 方: { r: 'かた', before: /[のるたい]$/ }, 五分: { r: 'ごふん' },
   手数: { r: 'てすう' }, 長: { r: 'なが' }, 角: { r: 'かど' }, 床: { r: 'ゆか' }, 湯: { r: 'ゆ' }, 止: { r: 'や' }, 苦: { r: 'にが' }, 汚: { r: 'よご' }, 弾: { r: 'ひ' }, 風: { r: 'かぜ' }, 丈夫: { r: 'じょうぶ' },
-  十分: { r: 'じゅっぷん' }, 何色: { r: 'なにいろ' }, 番号札: { r: 'ばんごうふだ' }, 八階: { r: 'はっかい' },
+  十分: { r: 'じゅっぷん' }, 何色: { r: 'なにいろ' }, 番号札: { r: 'ばんごうふだ' }, 八階: { r: 'はっかい' }, 気味: { r: 'ぎみ' }, 抱: { r: 'だ' }, 店: { r: 'みせ', before: /^(いい|で)$/ }, 魚: { r: 'さかな', after: /^か/ }, 一時間: { r: 'いちじかん', after: /^$/ }, 山: { r: 'やま', before: /^い$/ }, 八千歩: { r: 'はっせんぽ' }, 口: { r: 'ぐち', before: /中央$/ }, 駐車場: { r: 'ちゅうしゃじょう' }, 金: { r: 'かね', before: /[^お]$|^$/ }, 国: { r: 'くに', after: /^[にへ]/ }, 弱: { r: 'よわ', after: /^すぎ/ }, 日本人: { r: 'にほんじん' }, 今夜中: { r: 'こんやじゅう' }, 何分: { r: 'なんぷん' }, 言: { r: 'い', after: /^ってねえ/ }, 戻: { r: 'もど', after: /^ん/ }, 好: { r: 'す', before: /それぞれ$/ }, 少: { r: 'すこ', after: /^しずつ/ },
 };
 
 /** 前一小段文字，可能在上一個詞塊 */
@@ -103,5 +104,5 @@ export const speakText = (chunks: Chunk[]) =>
   chunks.map((c, k, cs) => c.toks.map((t, i) => {
     const fix = t.r === undefined ? undefined : [MISREAD[t.t] ?? []].flat().find(f =>
       f.r === t.r && (!f.after || f.after.test(c.toks[i + 1]?.t ?? '')) && (!f.before || f.before.test(before(cs, k, i))));
-    return fix ? fix.r : t.t.replace(/^は{3,}/, x => 'ハ'.repeat(x.length)); // 笑聲寫成片假名，才不會被唸成ははわ
+    return fix ? (fix.say ?? fix.r) : t.t.replace(/^は{3,}/, x => 'ハ'.repeat(x.length)); // 笑聲寫成片假名，才不會被唸成ははわ
   }).join('')).join('');

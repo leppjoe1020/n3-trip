@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SRS, autoGrade, newState, review, tuneModifier, type Grade, type SrsState } from '../src/core/srs.ts';
 import { buildQueue, streak } from '../src/core/queue.ts';
-import { SETS, STOPS, daysUntil, plan } from '../src/core/route.ts';
+import { BACK_LIMIT, FINAL_DAYS, NEW_CAP, comeback, pace } from '../src/core/pace.ts';
+import { BACK_SETS, SETS, STOPS, daysUntil, plan, setsFor } from '../src/core/route.ts';
 import { axisScores, lamp, mastery, recordTag, weakestAxis, type TagStat } from '../src/core/weakness.ts';
 import { WARMUP_LENGTH, ability, nextQuestion, type Asked } from '../src/core/warmup.ts';
 import { seeded } from '../src/core/pool.ts';
@@ -96,6 +97,51 @@ describe('複習佇列', () => {
 });
 
 const day = (d: number, seconds = 900): DayRow => ({ day: d, seconds, done: {}, newCards: 0, ok: 0, ng: 0 });
+describe('配速', () => {
+  it('平均排到考前四週，最後四週不放新的', () => {
+    expect(pace(1000, 0, 200, 3)).toMatchObject({ perDay: 6, days: 200 - FINAL_DAYS });
+    expect(pace(1000, 0, 200, 3).reach).toBe(1000);
+    expect(pace(500, 0, FINAL_DAYS, 3).perDay).toBe(0);
+    expect(pace(500, 10, 0, 3).perDay).toBe(0); // 考試日已過
+    expect(pace(0, 0, 200, 3).perDay).toBe(0);
+  });
+  it('來不及時不超過每天的上限，並算出會學到幾張', () => {
+    for (const sets of [1, 2, 3, 4]) expect(pace(5000, 0, 60, sets).perDay).toBe(NEW_CAP[sets]);
+    expect(pace(5000, 0, 60, 1).reach).toBe(NEW_CAP[1] * (60 - FINAL_DAYS));
+  });
+  it('剛開始幾天複習還很少，多放一半', () => {
+    expect(pace(1000, 0, 200, 3, 5).perDay).toBe(9);
+    expect(pace(1000, 0, 200, 3, 40).perDay).toBe(6);
+    expect(pace(1000, 0, 200, 1, 5).perDay).toBe(NEW_CAP[1]); // 仍然不超過上限
+  });
+  it('剩很少時也每天有新的，但不會多給', () => {
+    expect(pace(30, 0, 200, 1).perDay).toBe(4);
+    expect(pace(2, 0, 200, 1).perDay).toBe(2);
+  });
+});
+
+describe('中斷後回來', () => {
+  it('停三天以上才算，第一次來不算', () => {
+    expect(comeback([], 100)).toBeNull();
+    expect(comeback([day(97)], 100)).toBeNull(); // 停兩天
+    expect(comeback([day(96)], 100)).toEqual({ gap: 3, nth: 1 });
+    expect(comeback([day(80), day(100)], 100)).toEqual({ gap: 19, nth: 1 }); // 今天做到一半還是第一天
+  });
+  it('只照顧前兩天', () => {
+    expect(comeback([day(80), day(99)], 100)).toEqual({ gap: 18, nth: 2 });
+    expect(comeback([day(80), day(98), day(99)], 100)).toBeNull();
+  });
+  it('那天只有兩站，沒有新卡，先看還記得的', () => {
+    expect(plan({}, 3, { back: true })).toMatchObject({ next: { station: 'cards' }, stops: { length: BACK_SETS[0].length } });
+    expect(plan({ cards: 1, anime: 1 }, 3, { back: true })).toMatchObject({ next: null, setsDone: 1 });
+    expect(BACK_LIMIT[1].fresh).toBe(0);
+    const long = row('long', 90, { state: { ease: 2.5, interval: 60, due: 90, last: 30, reps: 5, lapses: 0 } });
+    const gone = row('gone', 80, { state: { ease: 2.5, interval: 1, due: 80, last: 79, reps: 1, lapses: 0 } });
+    expect(buildQueue([gone, long], ['n'], 100, 0, 20, true)).toEqual(['long', 'gone']);
+    expect(buildQueue([gone, long], ['n'], 100, 0, 20)).toEqual(['gone', 'long']);
+  });
+});
+
 describe('連續天數', () => {
   it('沒有紀錄是 0', () => expect(streak([], 100).count).toBe(0));
   it('今天還沒做，不算斷', () => expect(streak([day(98), day(99)], 100)).toEqual({ count: 2, usedPass: false }));
@@ -124,10 +170,15 @@ describe('今天的路線', () => {
     expect(plan({ trip: 1, cards: 1, warmup: 1, shadow: 1 }, 3)).toMatchObject({ set: 2, setsDone: 1 });
   });
   it('全部做完', () => expect(plan({ warmup: 1, cards: 3, shadow: 1, trip: 1, read: 2, dictation: 1, anime: 1 }, 3)).toMatchObject({ next: null, set: 3, setsDone: 3 }));
-  it('預設每天 3 份時，每一種練習至少碰到一次，讀解兩篇', () => {
-    const all = SETS.slice(0, 3).flat();
-    expect(new Set(all)).toEqual(new Set(Object.keys(STOPS)));
-    expect(all.filter(s => s === 'read')).toHaveLength(2);
+  it('四天輪完一圈：每天三份時每一種練習都碰得到，只做一份也聽說讀都有', () => {
+    const over = (sets: number) => new Set([0, 1, 2, 3].flatMap(d => setsFor(d).slice(0, sets).flat()));
+    expect(over(3)).toEqual(new Set(Object.keys(STOPS)));
+    for (const s of ['cards', 'listen', 'read', 'shadow', 'dictation', 'quiz', 'trip'] as const) expect(over(1)).toContain(s);
+    for (const d of [0, 1, 2, 3]) {
+      expect(setsFor(d)[0].slice(0, 2)).toEqual(['warmup', 'cards']);
+      for (const one of setsFor(d)) expect(new Set(one).size, '同一份不重複').toBe(one.length);
+      expect(setsFor(d).slice(0, 3).flat().filter(s => s === 'read').length, '新文章有限，一天最多一篇').toBeLessThanOrEqual(1 + Number(d === 1));
+    }
   });
   it('離考試天數', () => expect(daysUntil('2027-07-04', Date.UTC(2026, 11, 24) / 86_400_000)).toBe(192));
   it('設定被改成奇怪的值時收斂到合法範圍', () => {

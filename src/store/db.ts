@@ -6,9 +6,10 @@ import type { SrsState } from '../core/srs.ts';
 import type { TagStat } from '../core/weakness.ts';
 import type { CardBatch, GrammarTag } from '../data/types.ts';
 
-export type CardKind = 'ctx' | 'drill' | 'line' | 'anime' | 'word' | 'read';
-export type ModuleId = 'warmup' | 'cards' | 'anime' | 'trip' | 'shadow' | 'dictation' | 'gaps' | 'read';
-export type Station = 'warmup' | 'cards' | 'shadow' | 'trip' | 'dictation' | 'anime' | 'read';
+/** listen、quiz 不會出現在卡片頁，它們在聽解和考題那兩站自己排複習 */
+export type CardKind = 'ctx' | 'drill' | 'line' | 'anime' | 'word' | 'read' | 'listen' | 'quiz';
+export type ModuleId = 'warmup' | 'cards' | 'anime' | 'trip' | 'shadow' | 'dictation' | 'gaps' | 'read' | 'listen' | 'quiz';
+export type Station = 'warmup' | 'cards' | 'shadow' | 'trip' | 'dictation' | 'anime' | 'read' | 'listen' | 'quiz';
 
 export interface CardRow {
   id: string; // `${kind}:${ref}`，例如 ctx:c01、drill:g03-2、line:m04.0、anime:a03、word:受付、read:r01-2
