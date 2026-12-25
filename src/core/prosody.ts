@@ -8,9 +8,9 @@ export interface Mora {
   pitch?: Pitch;
 }
 
-/** 假名裡的助詞照發音寫：漢字後面的「はない」「はな」「への」，以及「ではない」「にはいません」 */
+/** 假名裡的助詞照發音寫：漢字後面的「はない」「はな」「への」，以及「ではない」「にはいません」「はずはない」「ほど〜はない」 */
 const spoken = (t: string, afterKanji: boolean) =>
-  (afterKanji ? t.replace(/^は(?=[^はひふへほっ]|$)/, 'わ').replace(/^へ(?=の)/, 'え') : t).replace(/(?<=[でにてとのく])は(?=[いあなだ]|$)/g, 'わ');
+  (afterKanji ? t.replace(/^は(?=[^はひふへほっ]|$)/, 'わ').replace(/^へ(?=の)/, 'え') : t).replace(/(?<=[でにてとのく〜]|はず)は(?=[いあなだ]|$)/g, 'わ');
 
 /** 每個詞塊的拍（照發音：助詞は→わ、へ→え） */
 export function chunkMoras(c: Chunk): string[] {

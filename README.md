@@ -27,7 +27,7 @@ npm run preview    # 在本機看正式版
 | `content/cards/*.txt` | 語境卡原稿，純文字，一張卡五行 |
 | `content/reading/*.txt` | 讀解原稿：短篇、中文、兩則比較、資訊檢索；`mock.txt` 是模擬考用的 |
 | `content/words/*.txt` | 單字表原稿，一個字配一句 |
-| `content/listening/*.txt` | 聽解原稿，五種題型各一個檔 |
+| `content/listening/*.txt` | 聽解原稿，五種題型各兩個檔，檔名有 2 的是平常練習 |
 | `content/exam/*.txt` | 考題原稿：文字語彙和文法共八種題型；`mock1`–`mock3` 是模擬考 |
 | `content/scope/n3-grammar.tsv` | N3 常見句型對照表，`npm run coverage` 用 |
 | `src/data/batches/*.json`、`passages.json`、`words.json`、`listening.json`、`quiz.json` | 由 `npm run compile` 從原稿產生，不要手改 |
