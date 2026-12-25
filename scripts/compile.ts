@@ -225,7 +225,7 @@ for (const { text } of files('exam')) {
     if (sign === 'P') { const [a, zh] = pair(body, at); group.passage.push({ jp: jp(a, at), zh }); continue; }
     if (sign === 'Q' && group.type === 'bunsho') { x = { ...blank(), id: `${group.id}-${body}`, passage: group.passage, blank: Number(body) }; quiz.push(x); continue; }
     if (!x) { problems.push(`${at}  看不懂這一行：${line}`); continue; }
-    if (sign === 'J') { const [a, zh] = pair(body, at); x.jp = jp(a, at); x.zh = zh; }
+    if (sign === 'J') { const [a, zh] = pair(body, at); x.jp = jp(a, at, raw); x.zh = zh; } // 要考的字不拆開
     else if (sign === '+' || sign === '-') x.options.push({ text: raw ? body : jp(body, at), ok: sign === '+' });
     else if (sign === 'O') x.order = body.split('/').map(t => jp(t, at));
     else if (sign === 'S') { x.star = Number(body); x.options = x.order!.map((t, i) => ({ text: t, ok: i === x!.star! - 1 })); }
