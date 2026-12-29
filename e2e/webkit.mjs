@@ -66,7 +66,7 @@ const INJECT = `if (!window.__pw) window.__pw = (() => { const module = {}; ${IN
 
 let nextId = 0;
 async function wire(method, path, body) {
-  const res = await fetch(`http://localhost:${DRIVER}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) });
+  const res = await fetch(`http://localhost:${DRIVER}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), signal: AbortSignal.timeout(40_000) });
   const { value } = await res.json();
   if (value?.error) throw new Error(`${value.error}: ${value.message}`);
   return value;
@@ -96,7 +96,7 @@ class Locator {
     const end = Date.now() + this.page.timeout;
     for (;;) {
       const el = await this.ready();
-      await this.page.run('arguments[0].scrollIntoViewIfNeeded?.(); return new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))', [el]);
+      await this.page.run(CENTER, [el]);
       try { return await this.page.cmd('POST', `/element/${el[ELEMENT]}/click`, {}); } catch (e) { if (Date.now() > end || !/intercept|stale|interact/.test(e.message)) throw e; await sleep(60); }
     }
   }
@@ -117,6 +117,10 @@ class Locator {
     await this.page.cmd('POST', `/element/${(await this.ready([]))[ELEMENT]}/value`, { text: path });
   }
 }
+/** 底部導覽列、頂部狀態列會蓋住東西；真人會先捲開再點 */
+const CENTER = `const e = arguments[0], r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  if (!hit || !(e.contains(hit) || hit.contains(e))) e.scrollIntoView({ block: 'center', behavior: 'instant' });
+  return new Promise(ok => setTimeout(ok, 30));`;
 const has = (o = {}) => (o.hasText === undefined ? '' : ` >> internal:has-text=${escapeForTextSelector(o.hasText, false)}`);
 const sel = (s, o) => `${s}${has(o)}`;
 const KEYS = { Enter: '\uE007', Tab: '\uE004', Escape: '\uE00C', Backspace: '\uE003' };
@@ -255,7 +259,7 @@ class Context {
       await p.run(`return ${TOUCH}(arguments[0])`, [{ type: a.type, x: t?.x ?? 0, y: t?.y ?? 0 }]);
     } };
   }
-  async close() { if (this.id) await this.cmd('DELETE', '').catch(() => {}); }
+  async close() { if (this.id) await Promise.race([this.cmd('DELETE', '').catch(() => {}), sleep(5000)]); }
 }
 
 export async function launch() {

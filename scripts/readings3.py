@@ -42,6 +42,9 @@ def main() -> int:
             continue  # 阿拉伯數字另外有規則算，Sudachi 會一位一位唸
         got = "".join(hira(m.reading_form()) if re.search(r"[一-龯々]", m.surface()) else hira(m.surface()) for m in tok.tokenize(text, SplitMode.C))
         a, b = level(only(kana)), level(only(got))
+        # 音變（一歩 いっぽ、三百 さんびゃく）Sudachi 常常不做，所以比對時放寬；反過來是我們沒做音變，就要抓
+        if re.search("いち(ほ|とう|かい|さい|さつ|ちゃく|ひき|ほん|はい|そく|けん|こ[をがはもで]|てん)", only(kana)):
+            a += "（一＋量詞要音變）"
         if "あした" in a:
             b = b.replace("あす", "あした")
         if a != b and f"{text}｜{kana}" not in ok:
