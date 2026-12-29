@@ -41,6 +41,12 @@ describe('虛擬學習者模擬到考試日', () => {
       expect(r.kept, id).toBeGreaterThan(0.82);
     });
   });
+  it('一天只做一份的人，也讀得到長文、碰得到考題八種和聽解五種題型', () => {
+    every((r, _s, id) => {
+      expect(r.reads[1], `${id} 長文`).toBeGreaterThanOrEqual(3);
+      expect(r.types, id).toEqual([8, 5]);
+    });
+  });
   it('最後四週不放新教材', () => {
     every((r, _s, id) => expect(r.days.slice(-FINAL_DAYS).reduce((n, d) => n + d.fresh, 0), id).toBe(0));
   });

@@ -20,11 +20,11 @@ export const SITTINGS: Sitting[] = [
     when: '7 月 4 日（日），N3 在下午',
     signup: null,
     before: { from: '2026-03-16', to: '2026-03-31' },
-    fee: '去年 N3 是 1,800 元',
+    fee: '2026 年 N3 是 1,800 元',
     site: { zh: '台灣考區官網', url: 'https://www.jlpt.tw/', note: '官網 2026 年 11 月遭人入侵後關站整理，打不開時打語言訓練測驗中心 (02) 2365-5050 問。主辦單位提醒小心可疑的信和電話，不要點信裡的連結報名。' },
     sources: [
       { zh: '考試日：國際交流基金雪梨分部，全球同一天', url: 'https://sydney.jpf.go.jp/language/for-learners/jlpt/' },
-      { zh: '去年報名期間與費用：南臺科大轉知語測中心公告', url: 'https://lc.stust.edu.tw/tc/news/88-92714-n' },
+      { zh: '2026 年報名期間與費用：南臺科大轉知語測中心公告', url: 'https://lc.stust.edu.tw/tc/news/88-92714-n' },
       { zh: '官網遭入侵：國際交流基金公告', url: 'https://www.jpf.go.jp/j/information/2026/notice_20261119.html' },
     ],
     checked: '2026-12-29',

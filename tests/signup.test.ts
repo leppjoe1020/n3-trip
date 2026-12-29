@@ -17,7 +17,7 @@ describe('考試日與報名', () => {
   it('沒公布就說沒公布；去年的日期前三週開始提醒，過了才說截止', () => {
     const at = (d: string) => signupState(s, dayOf(d));
     expect(at('2026-12-29')).toBe('quiet');
-    expect(signupText(s, dayOf('2026-12-29'))).toBe('報名日期還沒公布，去年是 3/16–3/31。');
+    expect(signupText(s, dayOf('2026-12-29'))).toBe('報名日期還沒公布，2026 年是 3/16–3/31。');
     expect([at('2027-02-22'), at('2027-02-23'), at('2027-03-15')]).toEqual(['quiet', 'soon', 'soon']);
     expect([at('2027-03-16'), at('2027-04-07'), at('2027-04-08')]).toEqual(['open', 'open', 'late']);
   });

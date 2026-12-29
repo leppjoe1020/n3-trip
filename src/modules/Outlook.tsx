@@ -98,7 +98,7 @@ function ExamDay({ today, date }: { today: number; date: string }) {
           <b>考試 {s.when}。</b>{signed ? '已經報名。' : <span className={loud ? 'font-bold text-soso' : 'text-sub'}>{signupText(s, today)}</span>}
         </summary>
         <div className="grid gap-2 pb-2 text-sub">
-          <p>報名費：{s.fee}，今年的還沒公布。報名到<a href={s.site.url} target="_blank" rel="noreferrer" className="font-bold text-ink underline">{s.site.zh}</a>。{s.site.note}</p>
+          <p>報名費：{s.fee}{!s.signup && `，${s.date.slice(0, 4)} 年的還沒公布`}。報名到<a href={s.site.url} target="_blank" rel="noreferrer" className="font-bold text-ink underline">{s.site.zh}</a>。{s.site.note}</p>
           <ul className="list-disc pl-5">{s.sources.map(x => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer" className="underline">{x.zh}</a></li>)}</ul>
           <p>查證日 {s.checked}。</p>
           <button type="button" className="btn btn-sm justify-self-start" aria-pressed={signed} onClick={() => void saveSettings({ signedFor: signed ? null : date })}>{signed ? '其實還沒報' : '我報好名了'}</button>

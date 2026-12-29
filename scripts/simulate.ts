@@ -11,7 +11,9 @@ import { freshOrder } from '../src/core/queue.ts';
 import { dayOf, plan } from '../src/core/route.ts';
 import { session } from '../src/core/session.ts';
 import { SRS, newState, review, tuneModifier, type Grade } from '../src/core/srs.ts';
-import { builtinCards, wordItems } from '../src/data/content.ts';
+import { listenToday, quizToday } from '../src/core/listen.ts';
+import { LONG_COVERS, nextPassage, visible, type ReadResult } from '../src/core/reading.ts';
+import { builtinCards, passages, wordItems } from '../src/data/content.ts';
 import type { CardRow, DayRow, Station } from '../src/store/db.ts';
 import { readBatches } from './lib.ts';
 
@@ -86,6 +88,10 @@ export interface SimResult {
   leeches: number;
   /** 做過幾題第一次作答，夠不夠首頁估分 */
   enough: number | null;
+  /** 讀了幾篇（不重複）、其中長文幾篇 */
+  reads: [number, number];
+  /** 碰過幾種考題題型、幾種聽解題型 */
+  types: [number, number];
 }
 
 /** 每張卡幾秒：想起來、忘了（還會在同一輪再出現）、新的 */
@@ -102,6 +108,7 @@ export function simulate(who: Learner, { start = dayOf('2026-12-26'), exam = day
   const isNew = (id: string) => /^(ctx|word):/.test(id);
   const mature: boolean[] = [];
   let modifier = 1, tuned = start, extra = 0, kept = 0, reviews = 0, asked = { lang: 0, reading: 0, listening: 0 }, enough: number | null = null, learnedByFinal = 0;
+  const reads = new Map<string, ReadResult>(), papers = visible(passages, new Set()), seenQuiz = new Set<string>(), seenListen = new Set<string>();
 
   const answer = (id: string, day: number, row: DayRow): number => {
     const m = mem.get(id), old = rows.get(id), first = !old || old.state.last === null;
@@ -135,7 +142,9 @@ export function simulate(who: Learner, { start = dayOf('2026-12-26'), exam = day
       if (day - tuned >= 7) { modifier = tuneModifier(modifier, mature.slice(-200).filter(Boolean).length, Math.min(200, mature.length)); tuned = day; }
       const sets = back ? 1 : does;
       const p = plan({}, who.setsPerDay, { today: day, back: !!back });
-      for (const stop of p.stops.filter(s => s.set < sets)) {
+      const stops = p.stops.filter(s => s.set < sets);
+      for (const [i, stop] of stops.entries()) {
+        if (stop.station === LONG_COVERS && row.done[LONG_COVERS]) continue; // 長文已經抵掉這一站
         if (stop.station === 'cards') {
           const reach = reachShare({ today: day, exam, days: [...days, row], learned: [...rows.keys()].filter(isNew).length, total });
           const s = session({ rows: [...rows.values()], fresh: order(reach).filter(id => !rows.has(id)), days: [...days, row], today: day, exam, setsPerDay: who.setsPerDay });
@@ -143,6 +152,14 @@ export function simulate(who: Learner, { start = dayOf('2026-12-26'), exam = day
           shown += s.ids.length;
         } else {
           row.seconds += MIN[stop.station] * 60;
+          if (stop.station === 'quiz') quizToday(day).flat().forEach(t => seenQuiz.add(t));
+          if (stop.station === 'listen') listenToday(day).flat().forEach(t => seenListen.add(t));
+          if (stop.station === 'read') {
+            const roomy = stops.slice(i).some(s => s.station === LONG_COVERS) && !row.done[LONG_COVERS];
+            const x = nextPassage(papers, reads, roomy);
+            reads.set(x.id, { id: x.id, ok: 1, total: 2, secs: x.seconds, at: n, times: 1, traps: {} });
+            if (x.kind === 'long') { row.seconds += x.seconds - MIN.read * 60; row.done[LONG_COVERS] = 1; }
+          }
           // 其他站答錯的也會變成卡片：暖身約 1.5 張、聽寫和讀解各約 1 張
           const add = stop.station === 'warmup' ? (chance() < 0.5 ? 2 : 1) : stop.station === 'dictation' || stop.station === 'read' ? 1 : 0;
           for (let k = 0; k < add; k++) { const id = `line:x${extra++}`; rows.set(id, { id, kind: 'line', ref: id, state: { ...newState(day), interval: 1, due: day + 1 }, priority: 1, status: 'active', addedAt: 0 }); }
@@ -164,6 +181,7 @@ export function simulate(who: Learner, { start = dayOf('2026-12-26'), exam = day
     learner: who, days: out, total, learned: learnedByFinal,
     grammar: [cards.filter(c => c.group === 'grammar' && rows.has(`ctx:${c.id}`)).length, cards.filter(c => c.group === 'grammar').length],
     memory: sum / mine.length, solid: Math.round(sum), kept: kept / reviews, leeches: [...rows.values()].filter(r => r.status === 'leech').length, enough,
+    reads: [reads.size, papers.filter(p => p.kind === 'long' && reads.has(p.id)).length], types: [seenQuiz.size, seenListen.size],
   };
 }
 
@@ -189,6 +207,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`  來 ${s.came}／${r.days.length} 天，一天中位數 ${s.cardsMid} 張、${s.minMid} 分鐘；最多的一天 ${s.cardsTop} 張、${s.minTop} 分鐘`);
     console.log(`  考前四週學過 ${r.learned}／${r.total}（${pct(r.learned / r.total)}），N3 句型 ${r.grammar[0]}／${r.grammar[1]}；考試當天學過的平均記得 ${pct(r.memory)}，約 ${r.solid} 張；複習答對 ${pct(r.kept)}；卡住 ${r.leeches} 張`);
     console.log(`  積欠最多 ${s.backlogMax} 張，考前一天 ${s.backlogEnd} 張${s.back ? `；回來第一天最多 ${s.back.cards} 張、${s.back.minutes} 分鐘，至少答對 ${pct(s.back.ok)}，最慢 ${s.back.clear} 天還清（中斷 ${s.back.times} 次）` : ''}；第 ${r.enough} 天起首頁估得出分數`);
+    console.log(`  讀解讀過 ${r.reads[0]} 篇（長文 ${r.reads[1]}），考題題型碰過 ${r.types[0]}／8 種，聽解 ${r.types[1]}／5 種`);
     if (process.argv.includes('--weeks')) {
       for (let w = 0; w * 7 < r.days.length; w++) {
         const ds = r.days.slice(w * 7, w * 7 + 7), on = ds.filter(d => d.sets);

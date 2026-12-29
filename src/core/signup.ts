@@ -17,7 +17,7 @@ export function signupState(s: Sitting, today: number): SignupState {
 }
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 export function signupText(s: Sitting, today: number): string {
-  const last = `去年是 ${md(s.before.from)}–${md(s.before.to)}`;
+  const last = `${s.before.from.slice(0, 4)} 年是 ${md(s.before.from)}–${md(s.before.to)}`; // 不寫「去年」：跨年前後看，意思會不同
   const real = s.signup && `${md(s.signup.from)}–${md(s.signup.to)}`;
   switch (signupState(s, today)) {
     case 'quiet': return real ? `報名 ${real}。` : `報名日期還沒公布，${last}。`;
