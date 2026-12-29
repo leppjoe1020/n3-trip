@@ -20,7 +20,8 @@ const { escapeForTextSelector } = require(join(core, 'lib/utils/isomorphic/strin
 
 export class Skip extends Error {}
 const WINDOW = fileURLToPath(new URL('webkit-window.py', import.meta.url));
-const SITE = 4199, PROXY = 4198, DRIVER = 4455;
+const SITE = 4199, PROXY = 4198;
+let port = 4455;
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
 const sleep = ms => new Promise(ok => setTimeout(ok, ms));
 const js = f => (typeof f === 'string' ? f : `(${f})`);
@@ -35,11 +36,14 @@ class Proxy {
       const hit = this.routes.find(r => req.url.endsWith(r.tail));
       if (hit) return void res.writeHead(200, { 'content-type': hit.contentType }).end(hit.body);
       const up = http.request({ port: SITE, path: req.url, method: req.method, headers: { ...req.headers, host: `localhost:${SITE}`, 'accept-encoding': 'identity' } }, r => {
-        if (!/text\/html/.test(r.headers['content-type'] ?? '')) { res.writeHead(r.statusCode, r.headers); return void r.pipe(res); }
+        const kind = r.headers['content-type'] ?? '', css = this.touch && /text\/css/.test(kind);
+        if (!css && !/text\/html/.test(kind)) { res.writeHead(r.statusCode, r.headers); return void r.pipe(res); }
         const parts = [];
         r.on('data', d => parts.push(d)).on('end', () => {
           const { 'content-length': _n, etag: _e, ...h } = r.headers;
-          res.writeHead(r.statusCode, h).end(Buffer.concat(parts).toString().replace(/<head>/, '<head><script src="/__inject.js"></script>'));
+          res.writeHead(r.statusCode, h).end(css
+            ? Buffer.concat(parts).toString().replace(/@media[^{]*\(pointer:\s*coarse\)[^{]*/g, '@media all') // 桌面版 WebKit 以為是滑鼠；手機是手指
+            : Buffer.concat(parts).toString().replace(/<head>/, '<head><script src="/__inject.js"></script>'));
         });
       });
       up.on('error', () => req.socket.destroy());
@@ -64,9 +68,8 @@ const WATCH = `(() => {
 const INJECT = `if (!window.__pw) window.__pw = (() => { const module = {}; ${INJECTED}
   return new (module.exports.InjectedScript())(globalThis, ${JSON.stringify({ isUnderTest: false, sdkLanguage: 'javascript', testIdAttributeName: 'data-testid', stableRafCount: 1, browserName: 'webkit', isUtilityWorld: false, customEngines: [] })}); })();`;
 
-let nextId = 0;
-async function wire(method, path, body) {
-  const res = await fetch(`http://localhost:${DRIVER}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), signal: AbortSignal.timeout(40_000) });
+async function wire(at, method, path, body) {
+  const res = await fetch(`http://127.0.0.1:${at}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), signal: AbortSignal.timeout(40_000) });
   const { value } = await res.json();
   if (value?.error) throw new Error(`${value.error}: ${value.message}`);
   return value;
@@ -100,7 +103,15 @@ class Locator {
       try { return await this.page.cmd('POST', `/element/${el[ELEMENT]}/click`, {}); } catch (e) { if (Date.now() > end || !/intercept|stale|interact/.test(e.message)) throw e; await sleep(60); }
     }
   }
-  tap() { return this.click(); }
+  /** 手指點：先送觸控事件，再用瀏覽器自己的點擊（這樣才算「使用者動作」，聲音才播得出來）。觸控被頁面擋下時，瀏覽器不會再點 */
+  async tap() {
+    if (!this.page.ctx.o.hasTouch) return this.click();
+    const el = await this.ready();
+    await this.page.run(CENTER, [el]);
+    const at = await this.page.run('const r = arguments[0].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }', [el]);
+    await this.page.run(`return ${TOUCH}(arguments[0])`, [{ type: 'touchStart', ...at }]);
+    if (!(await this.page.run(`return ${TOUCH}(arguments[0])`, [{ type: 'touchEnd', real: true, ...at }]))) await this.click();
+  }
   async fill(text) {
     const el = await this.ready(['visible', 'enabled', 'editable']);
     await this.page.run(`const [el, v] = arguments; el.focus(); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));`, [el, text]);
@@ -205,19 +216,21 @@ class Page {
 }
 
 /** 觸控：WebKitGTK 的 WebDriver 沒有觸控輸入，改成在頁面裡送出真的 TouchEvent／PointerEvent。捲動和點擊照 iOS 的規則補上 */
-const TOUCH = `(({ type, x, y }) => {
+const TOUCH = `(({ type, x, y, real }) => {
+  Element.prototype.setPointerCapture = () => {}; // 假的觸控沒有登記在瀏覽器裡，抓不住；後面的事件本來就固定送給同一個元素
   const s = window.__touch ??= {};
   if (type === 'touchStart') Object.assign(s, { el: document.elementFromPoint(x, y) ?? document.body, x0: x, y0: y, x, y, moved: false, blocked: false, id: (s.id ?? 0) + 1 });
   const el = s.el, dy = y - s.y; if (type !== 'touchEnd') { s.x = x; s.y = y; }
   if (Math.hypot(s.x - s.x0, s.y - s.y0) > 10) s.moved = true;
-  const t = new Touch({ identifier: s.id, target: el, clientX: s.x, clientY: s.y, pageX: s.x + scrollX, pageY: s.y + scrollY });
+  const t = { identifier: s.id, target: el, clientX: s.x, clientY: s.y, pageX: s.x + scrollX, pageY: s.y + scrollY, screenX: s.x, screenY: s.y, force: 1 }; // WebKitGTK 不給 new Touch()
   const on = type === 'touchEnd' ? [] : [t];
   const p = { touchStart: 'pointerdown', touchMove: 'pointermove', touchEnd: 'pointerup' }[type];
   el.dispatchEvent(new PointerEvent(p, { bubbles: true, cancelable: true, pointerId: s.id, pointerType: 'touch', isPrimary: true, clientX: s.x, clientY: s.y, button: p === 'pointermove' ? -1 : 0, buttons: type === 'touchEnd' ? 0 : 1 }));
-  const go = el.dispatchEvent(new TouchEvent(type.toLowerCase(), { bubbles: true, cancelable: true, touches: on, targetTouches: on, changedTouches: [t] }));
+  const go = el.dispatchEvent(Object.assign(new Event(type.toLowerCase(), { bubbles: true, cancelable: true }), { touches: on, targetTouches: on, changedTouches: [t] }));
   if (!go) s.blocked = true;
   if (type === 'touchMove' && !s.blocked) scrollBy(0, -dy);
-  if (type === 'touchEnd' && !s.moved && !s.blocked) el.closest('button, a, input, label, [role=button]')?.click();
+  if (type === 'touchEnd' && !real && !s.moved && !s.blocked) el.closest('button, a, input, label, [role=button]')?.click();
+  return s.blocked;
 })`;
 
 class Context {
@@ -227,7 +240,7 @@ class Context {
     runFor: ms => this.tick('runFor', ms),
     setSystemTime: t => this.tick('setSystemTime', Number(new Date(t))),
   };
-  constructor(proxy, o) { this.proxy = proxy; this.o = o; proxy.offline = false; proxy.routes = []; proxy.scripts = [WATCH]; }
+  constructor(proxy, o, env) { this.proxy = proxy; this.o = o; this.env = env; proxy.offline = false; proxy.touch = !!o.hasTouch; proxy.routes = []; proxy.scripts = [WATCH]; }
   async tick(what, n) {
     const boot = `(() => { const module = {}; ${CLOCK} if (!globalThis.__pwClock) globalThis.__pwClock = (module.exports.inject())(globalThis); })();`;
     if (!this.logs.length) this.proxy.scripts.push(boot);
@@ -235,14 +248,20 @@ class Context {
     this.logs.push(log); this.proxy.scripts.push(log);
     for (const p of this.pages) await p.run(`${this.logs.length === 1 ? boot : ''} return globalThis.__pwClock.controller.${what}(${n})`);
   }
-  cmd(method, path, body) { return wire(method, `/session/${this.id}${path}`, body); }
+  cmd(method, path, body) { return wire(this.port, method, `/session/${this.id}${path}`, body); }
+  async start() {
+    this.port = port++;
+    this.driver = spawn('WebKitWebDriver', [`--port=${this.port}`], { env: this.env, stdio: 'ignore', detached: true });
+    for (let i = 0; i < 80 && !(await fetch(`http://127.0.0.1:${this.port}/status`).then(() => true, () => false)); i++) await sleep(50);
+  }
   on(_name, f) { this.onPage.push(f); }
   addInitScript(f) { this.proxy.scripts.push(`(${f})()`); }
   async setOffline(v) { this.proxy.offline = v; if (v) this.proxy.server.closeAllConnections(); }
   async newPage() {
     if (!this.id) {
       const args = this.o.userAgent ? [`--user-agent=${this.o.userAgent}`] : [];
-      const { sessionId } = await wire('POST', '/session', { capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary: WINDOW, args } } } });
+      await this.start();
+      const { sessionId } = await wire(this.port, 'POST', '/session', { capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary: WINDOW, args } } } });
       this.id = sessionId;
     } else await this.cmd('POST', '/window/new', { type: 'window' }).then(w => (this.fresh = w.handle));
     const p = new Page(this, this.fresh ?? (await this.cmd('GET', '/window')));
@@ -259,19 +278,20 @@ class Context {
       await p.run(`return ${TOUCH}(arguments[0])`, [{ type: a.type, x: t?.x ?? 0, y: t?.y ?? 0 }]);
     } };
   }
-  async close() { if (this.id) await Promise.race([this.cmd('DELETE', '').catch(() => {}), sleep(5000)]); }
+  async close() {
+    if (this.id) await Promise.race([this.cmd('DELETE', '').catch(() => {}), sleep(3000)]);
+    try { if (this.driver) process.kill(-this.driver.pid, 'SIGKILL'); } catch { /* 已經結束 */ }
+  }
 }
 
 export async function launch() {
   const kids = [];
   const env = Object.fromEntries(Object.entries({ ...process.env, DISPLAY: process.env.DISPLAY || ':94' }).filter(([k]) => !/_proxy$/i.test(k)));
   if (!process.env.DISPLAY) { kids.push(spawn('Xvfb', [':94', '-screen', '0', '1600x1200x24'], { stdio: 'ignore' })); await sleep(700); }
-  kids.push(spawn('WebKitWebDriver', [`--port=${DRIVER}`], { env, stdio: 'ignore' }));
   const proxy = new Proxy();
   await proxy.start();
-  for (let i = 0; i < 50 && !(await fetch(`http://localhost:${DRIVER}/status`).then(() => true, () => false)); i++) await sleep(100);
   return {
-    newContext: async o => new Context(proxy, o),
+    newContext: async o => new Context(proxy, o, env),
     close: async () => { proxy.server.close(); proxy.server.closeAllConnections(); kids.reverse().forEach(k => k.kill()); },
   };
 }

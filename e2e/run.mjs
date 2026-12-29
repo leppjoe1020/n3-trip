@@ -460,6 +460,7 @@ await test('沒有 IndexedDB：改用記憶體，照樣能用並提醒', {}, asy
   await ctx.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get: () => undefined }));
   const p = await open(ctx, '#cards');
   await p.waitForSelector('text=這個視窗不能存檔');
+  await p.waitForSelector('text=點一下翻面');
   await p.keyboard.press(' ');
   await p.waitForSelector('[aria-label="評分"]');
   const left = await inQueue(p);
@@ -539,7 +540,7 @@ await test('跟讀：倒數、播放、換你說；錄音會放掉麥克風', {}
   await p.waitForSelector('text=先聽', { timeout: 8000 });
   await p.waitForSelector('text=換你說', { timeout: 15_000 });
   await p.waitForSelector('text=再跟一輪', { timeout: 15_000 });
-  await p.evaluate(() => { const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async c => (window.__s = await g(c)); });
+  await p.evaluate(() => { const P = MediaDevices.prototype, g = P.getUserMedia; P.getUserMedia = async function (c) { return (window.__s = await g.call(this, c)); }; });
   await p.getByRole('button', { name: '錄一次自己的' }).click();
   await p.waitForSelector('text=說完了，停止錄音');
   await p.waitForTimeout(900);
