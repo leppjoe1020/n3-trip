@@ -1,4 +1,5 @@
 // 在真的 Chrome 裡把主要流程走一遍。先 npm run build，再 npm run e2e
+// ENGINE=webkit 改用 Safari 的引擎（npm run e2e:webkit）
 // 需要本機裝有 Chrome；路徑不同時用 CHROME=/path/to/chrome 指定
 import { chromium } from 'playwright-core';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -6,13 +7,15 @@ import { preview } from 'vite';
 
 const server = await preview({ preview: { port: 4199, strictPort: true }, logLevel: 'error' });
 const URL_ = `http://localhost:4199${server.config.base}`;
-const browser = await chromium.launch({
+const WEBKIT = process.env.ENGINE === 'webkit'; // Safari 的引擎，見 webkit.mjs
+const wk = WEBKIT ? await import('./webkit.mjs') : null;
+const browser = wk ? await wk.launch() : await chromium.launch({
   ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' }),
   args: ['--no-sandbox', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
 });
 /** 正式版應該有幾張卡：種子 60 張，加上每個批次檔裡的 */
 const CARDS = 60 + readdirSync('src/data/batches').filter(f => f.endsWith('.json')).reduce((n, f) => n + JSON.parse(readFileSync(`src/data/batches/${f}`, 'utf8')).cards.length, 0);
-let failed = 0;
+let failed = 0, skipped = 0;
 const only = process.argv[2];
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const IPHONE = { ...PHONE, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' };
@@ -29,9 +32,11 @@ async function test(name, opts, fn) {
     let timer;
     await Promise.race([fn(ctx), new Promise((_, no) => { timer = setTimeout(() => no(new Error('超過 90 秒沒跑完')), 90_000); })]);
     clearTimeout(timer);
+    await ctx.flush?.();
     if (errors.length) throw new Error(`瀏覽器回報錯誤：${errors.join('｜')}`);
     console.log(`通過  ${name}（${((Date.now() - t0) / 1000).toFixed(1)} 秒）`);
   } catch (e) {
+    if (wk && e instanceof wk.Skip) { skipped++; console.log(`略過  ${name}（${e.message}）`); await ctx.close(); return; }
     failed++;
     console.log(`失敗  ${name}\n      ${String(e.message).split('\n').slice(0, 6).join('\n      ')}`);
   }
@@ -620,5 +625,5 @@ await test('每一頁在 320、390、700、1200 px 都沒有左右捲動', {}, a
 
 await browser.close();
 await server.httpServer.close();
-console.log(failed ? `${failed} 項失敗` : '全部通過');
+console.log(`${WEBKIT ? 'WebKit：' : ''}${failed ? `${failed} 項失敗` : '全部通過'}${skipped ? `，${skipped} 項用不到的略過` : ''}`);
 process.exit(failed ? 1 : 0);

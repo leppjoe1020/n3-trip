@@ -17,7 +17,7 @@ import sys
 from sudachipy import Dictionary, SplitMode
 
 OK = pathlib.Path(__file__).with_name("readings3.ok.json")
-tok = Dictionary().create()
+tok = Dictionary().tokenizer()
 hira = lambda s: "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in s)
 only = lambda s: re.sub(r"[^ぁ-ゖー]", "", hira(s))
 # 兩種讀法都對，或只是數字連在一起的音變，不用每次都問
