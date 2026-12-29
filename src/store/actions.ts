@@ -15,9 +15,11 @@ export interface Settings {
   autoplay: boolean;
   modifier: number; // 間隔倍率，每週自動微調
   tunedAt: number;
+  /** 已經報名的那一次考試日，首頁就不再提醒報名 */
+  signedFor: string | null;
 }
 export const DEFAULTS: Settings = {
-  examDate: '2027-07-04', setsPerDay: 3, rate: 1, voiceURI: null, autoplay: true, modifier: 1, tunedAt: 0,
+  examDate: '2027-07-04', setsPerDay: 3, rate: 1, voiceURI: null, autoplay: true, modifier: 1, tunedAt: 0, signedFor: null,
 };
 
 export const cardId = (kind: CardKind, ref: string) => `${kind}:${ref}`;
@@ -35,6 +37,7 @@ export function cleanSettings(x: unknown): Settings {
     autoplay: s.autoplay !== false,
     modifier: num(s.modifier, 0.7, 1.4, DEFAULTS.modifier),
     tunedAt: num(s.tunedAt, 0, 1e6, 0),
+    signedFor: /^\d{4}-\d{2}-\d{2}$/.test(String(s.signedFor)) ? s.signedFor : null,
   };
 }
 export const getSettings = async (): Promise<Settings> => cleanSettings((await db.kv.get('settings'))?.value);

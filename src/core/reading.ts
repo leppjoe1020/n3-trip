@@ -15,13 +15,16 @@ export interface ReadResult {
 /** 平常看得到的文章。模擬考用的，做完那一回才放進來 */
 export const visible = (all: Passage[], open: ReadonlySet<string>) => all.filter(p => !p.use || open.has(p.use));
 
-/** 沒讀過的先，短篇兩篇配一篇長的；都讀過就挑答對率最低、最久沒碰的 */
-export function nextPassage(all: Passage[], done: Map<string, ReadResult>): Passage {
+/** 長文約 8 分鐘，等於讀解加考題兩站。今天還有考題站可以抵的時候才排，每天的份量才不會變多 */
+export const LONG_COVERS = 'quiz' as const;
+/** 沒讀過的先，短篇兩篇配一篇長的；都讀過就挑答對率最低、最久沒碰的。long：今天排不排得下長文 */
+export function nextPassage(every: Passage[], done: Map<string, ReadResult>, long = true): Passage {
+  const all = long ? every : every.filter(p => p.kind !== 'long');
   const fresh = all.filter(p => !done.has(p.id));
   if (fresh.length) {
-    const short = fresh.filter(p => p.kind === 'short'), long = fresh.filter(p => p.kind !== 'short');
+    const short = fresh.filter(p => p.kind === 'short'), big = fresh.filter(p => p.kind !== 'short');
     const wantLong = done.size % 3 === 2;
-    return (wantLong ? (long[0] ?? short[0]) : (short[0] ?? long[0]))!;
+    return (wantLong ? (big[0] ?? short[0]) : (short[0] ?? big[0]))!;
   }
   return [...all].sort((a, b) => {
     const x = done.get(a.id)!, y = done.get(b.id)!;

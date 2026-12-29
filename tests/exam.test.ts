@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { listenToday, pickItems, quizToday } from '../src/core/listen.ts';
 import { MOCKS, PARTS, PART_IDS, isRight, questions, scaled, scores, weakest, type MockResult, type PartId } from '../src/core/mock.ts';
 import { nextPassage, visible } from '../src/core/reading.ts';
+import { plan } from '../src/core/route.ts';
 import { parse, plain } from '../src/core/ruby.ts';
 import { checkListening, checkQuiz } from '../src/core/validate.ts';
 import { listenLines, listening, passages, quiz } from '../src/data/content.ts';
@@ -53,6 +54,27 @@ describe('半份模擬考', () => {
     expect(visible(passages, new Set()).some(p => p.use)).toBe(false);
     expect(visible(passages, new Set(['m1'])).filter(p => p.use).every(p => p.use === 'm1')).toBe(true);
     expect(nextPassage(visible(passages, new Set()), new Map()).use).toBeUndefined();
+  });
+  it('一天只做一份的人，八天內聽解五種、考題八種都碰得到', () => {
+    for (const sets of [1, 2, 3]) {
+      const ear = new Set<string>(), eye = new Set<string>();
+      for (let d = 20600; d < 20608; d++) for (const s of plan({}, sets, { today: d }).stops) {
+        if (s.station === 'listen') listenToday(d).flat().forEach(t => ear.add(t));
+        if (s.station === 'quiz') quizToday(d).flat().forEach(t => eye.add(t));
+      }
+      expect([...ear].sort(), `${sets} 份，聽解`).toEqual(Object.keys(LISTEN).sort());
+      expect([...eye].sort(), `${sets} 份，考題`).toEqual(Object.keys(QUIZ).sort());
+    }
+  });
+  it('文章填空三格出同一篇、照順序；只錯一格時，複習也是整篇', () => {
+    const want = [['bunpo'], ['narabe'], ['yomi'], ['bunsho'], ['bunsho'], ['bunsho']];
+    const ids = (rows: Map<string, CardRow>) => pickItems(quiz, rows, new Set(), want, 100).filter(x => x.type === 'bunsho').map(x => x.id);
+    expect(ids(new Map())).toEqual(['p163-1', 'p163-2', 'p163-3']);
+    const row = (ref: string, due: number): [string, CardRow] => [ref, { id: `quiz:${ref}`, kind: 'quiz', ref, state: { ease: 2.3, interval: 1, reps: 1, lapses: 0, due, last: 90 }, priority: 0, status: 'active', addedAt: 0 }];
+    const rows = new Map([row('p163-1', 130), row('p163-2', 130), row('p163-3', 130)]);
+    expect(ids(rows)).toEqual(['p164-1', 'p164-2', 'p164-3']);
+    rows.set(...row('p163-2', 95));
+    expect(ids(rows)).toEqual(['p163-1', 'p163-2', 'p163-3']);
   });
   const sit = (id: (typeof MOCKS)[number], rate: (type: string, i: number) => boolean): MockResult =>
     Object.fromEntries(PART_IDS.map(p => [p, { secs: PARTS[p as PartId].minutes * 60, at: 0, picks: questions(id, p).map((q, i) => (q.kind === 'read' ? q.p.questions[q.n].options : q.x.options).findIndex(o => o.ok === rate(q.type, i))) }]));

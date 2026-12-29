@@ -1,6 +1,9 @@
 import { FULL_GAIN, MIN_ITEMS, VERDICT, monthZh, nextExam, type Level } from '../core/forecast.ts';
 import { MOCKS, MOCK_LEFT, PASS_EACH, PASS_TOTAL, SUBJECT_ZH, type Subject } from '../core/mock.ts';
 import { dayOf } from '../core/route.ts';
+import { signupState, signupText } from '../core/signup.ts';
+import { sitting } from '../data/exam.ts';
+import { saveSettings } from '../store/actions.ts';
 import type { HomeForecast } from '../store/forecast.ts';
 import { useSettings, useToday } from '../store/hooks.ts';
 import { finished } from '../store/mock.ts';
@@ -63,6 +66,7 @@ export function Outlook({ f }: { f: HomeForecast | undefined }) {
             )}
           </div>
         </div>
+        <ExamDay today={today} date={examDate} />
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
           {mock && <a href="#exam" className="btn btn-sm">{begun ? `接著做${NTH[mock]}模擬考` : `做${NTH[mock]}模擬考`}</a>}
           <details className="min-w-0 flex-1 basis-60">
@@ -77,5 +81,29 @@ export function Outlook({ f }: { f: HomeForecast | undefined }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** 考試日與報名。平常收成一行；快報名時才把提醒放大，報好了就不再提 */
+function ExamDay({ today, date }: { today: number; date: string }) {
+  const { signedFor } = useSettings();
+  const s = sitting(date);
+  if (!s) return null;
+  const state = signupState(s, today), signed = signedFor === date;
+  const loud = !signed && (state === 'soon' || state === 'open');
+  return (
+    <div className={`mt-4 border-t border-rule pt-2 text-sm ${loud ? 'border-t-2 border-t-soso' : ''}`}>
+      <details>
+        <summary className="min-h-10 py-2">
+          <b>考試 {s.when}。</b>{signed ? '已經報名。' : <span className={loud ? 'font-bold text-soso' : 'text-sub'}>{signupText(s, today)}</span>}
+        </summary>
+        <div className="grid gap-2 pb-2 text-sub">
+          <p>報名費：{s.fee}，今年的還沒公布。報名到<a href={s.site.url} target="_blank" rel="noreferrer" className="font-bold text-ink underline">{s.site.zh}</a>。{s.site.note}</p>
+          <ul className="list-disc pl-5">{s.sources.map(x => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer" className="underline">{x.zh}</a></li>)}</ul>
+          <p>查證日 {s.checked}。</p>
+          <button type="button" className="btn btn-sm justify-self-start" aria-pressed={signed} onClick={() => void saveSettings({ signedFor: signed ? null : date })}>{signed ? '其實還沒報' : '我報好名了'}</button>
+        </div>
+      </details>
+    </div>
   );
 }
