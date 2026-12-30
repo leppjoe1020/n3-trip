@@ -17,7 +17,7 @@ const jp = (src: string, where: string, solid = false) => {
   const r = furi(src.trim(), solid);
   if (r.unsure.length) problems.push(`${where}  要手寫讀音：${r.unsure.join('、')}  ← ${src}`);
   for (const [w, k] of r.auto) words.set(w, (words.get(w) ?? new Set()).add(k));
-  return r.markup;
+  return r.markup.replace(/あの\/う(?=[、。])/g, 'あのう'); // 字典把 あのう 切成 あの＋う
 };
 const files = (dir: string) => readdirSync(new URL(`../content/${dir}/`, import.meta.url)).filter(f => f.endsWith('.txt')).sort()
   .map(f => ({ name: f.replace(/\.txt$/, ''), text: readFileSync(new URL(`../content/${dir}/${f}`, import.meta.url), 'utf8') }));

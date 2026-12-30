@@ -8,7 +8,7 @@ import { db } from '../store/db.ts';
 import { VERDICT } from '../core/forecast.ts';
 import { BACK_LIMIT, type Comeback } from '../core/pace.ts';
 import { FLOOR_SECONDS } from '../core/queue.ts';
-import { nextPassage, visible } from '../core/reading.ts';
+import { LONG_COVERS, nextPassage, visible } from '../core/reading.ts';
 import { useForecast } from '../store/forecast.ts';
 import { useComeback, useDay, useMissions, usePlan, useReads, useSettings, useTags, useToday } from '../store/hooks.ts';
 import { learnedNew, totalNew, useLibrary } from '../store/library.ts';
@@ -89,7 +89,7 @@ export function Home() {
               })}
             </ol>
             <p className="text-sm md:text-right">
-              {left > 0 ? <>離考試還有 <b className="text-2xl tabular-nums leading-none">{left}</b> 天</> : left === 0 ? <b>今天就是考試日，准考證帶了嗎？</b> : <>考試日已過，<a href="#me" className="font-bold underline">設定下一次</a></>}
+              {left > 0 ? <>離 {Number(examDate.slice(5, 7))}/{Number(examDate.slice(8))} 考試還有 <b className="text-2xl tabular-nums leading-none">{left}</b> 天</> : left === 0 ? <b>今天就是考試日，准考證帶了嗎？</b> : <>考試日已過，<a href="#me" className="font-bold underline">設定下一次</a></>}
               {verdict && left >= 0 && <a href="#home" onClick={toOutlook} className="flex min-h-10 items-center gap-1 md:justify-end"><span>照這樣下去：<b className="underline">{verdict}</b></span></a>}
               <span className="block text-sub">新教材學過 {learned}／{totalNew(lib)} 張{tomorrow > 0 && `，明天優先複習 ${tomorrow} 張`}</span>
               {seconds < FLOOR_SECONDS && <span className="block text-sub">練滿 3 分鐘，今天就算有來。</span>}
@@ -126,13 +126,14 @@ function Platforms() {
   const done = useMissions();
   const reads = useReads();
   const shown = visible(passages, useOpen() ?? new Set());
+  const roomy = usePlan().stops.some(s => s.station === LONG_COVERS && !s.done);
   const weak = [...tags].filter(t => ['red', 'amber'].includes(lamp(t))).sort((a, b) => mastery(a) - mastery(b))[0];
   const nextMission = missions.find(m => !done.has(m.id)) ?? [...missions].sort((a, b) => done.get(a.id)!.stars - done.get(b.id)!.stars)[0];
   const rows: { n: number; line: LineColor; hash: string; title: string; body: string; live: string }[] = [
     { n: 1, line: 'gap', hash: 'warmup', title: '先補洞，再衝 N3', body: '10 題自適應暖身。答錯會往下找原因，並自動變成明天的補救卡。', live: weak ? `目前最該補：${TAGS[weak.tag].zh}` : '還沒有紀錄，先做一輪' },
     { n: 2, line: 'anime', hash: 'anime', title: '動漫→旅遊翻譯機', body: '把台詞換成課本形，再換成對店員說得出口的日文。', live: 'おい、トイレどこだ？' },
     { n: 3, line: 'trip', hash: 'trip', title: '獨旅現場模擬', body: '12 站對話。選答、打字、用說的都可以，逐字批改。', live: `${done.size ? `蓋了 ${done.size}／12 個章，` : ''}下一站：${nextMission.title_zh}` },
-    { n: 4, line: 'read', hash: 'read', title: '讀解', body: '公告、菜單、車票。答完才畫出關鍵句，每個錯的選項都說明是哪種陷阱。', live: reads ? `${reads.size ? `讀過 ${reads.size}／${shown.length} 篇，` : ''}下一篇：${nextPassage(shown, reads).title_zh}` : '' },
+    { n: 4, line: 'read', hash: 'read', title: '讀解', body: '公告、菜單、車票。答完才畫出關鍵句，每個錯的選項都說明是哪種陷阱。', live: reads ? `${reads.size ? `讀過 ${reads.size}／${shown.length} 篇，` : ''}下一篇：${nextPassage(shown, reads, roomy).title_zh}` : '' },
   ];
   return (
     <section aria-label="四個入口" className="safe-x mx-auto max-w-[1080px] py-8">

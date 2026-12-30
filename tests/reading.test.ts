@@ -11,7 +11,7 @@ const res = (id: string, ok: number, total: number, at = 1): ReadResult => ({ id
 describe('讀解內容', () => {
   it('通過全部檢查', () => expect(checkPassages(passages).issues).toEqual([]));
   it('三種題型都有，題材包含公告、優惠券、須知、寄放規定、菜單、票券', () => {
-    for (const k of ['short', 'compare', 'search', 'mid'] as const) expect(passages.some(p => p.kind === k), k).toBe(true);
+    for (const k of ['short', 'compare', 'search', 'mid', 'long'] as const) expect(passages.some(p => p.kind === k), k).toBe(true);
     for (const s of ['notice', 'coupon', 'guide', 'menu', 'mail', 'chat', 'table']) expect(passages.some(p => p.docs.some(d => d.style === s)), s).toBe(true);
   });
   it('正解不會總是在同一個位置', () => {
@@ -61,6 +61,12 @@ describe('下一篇選哪個', () => {
     expect(nextPassage(passages, done(...all)).id).toBe(passages[4].id);
     all[4].ok = all[4].total;
     expect(nextPassage(passages, done(...all)).id).toBe(passages.at(-1)!.id);
+  });
+  it('長文只在還有考題站可以抵的時候排，不然每天會多出好幾分鐘', () => {
+    const rest = passages.filter(p => p.kind !== 'long').map(p => res(p.id, 2, 2));
+    expect(nextPassage(passages, done(...rest), true).kind).toBe('long');
+    expect(nextPassage(passages, done(...rest), false).kind).not.toBe('long');
+    for (const p of passages.filter(p => p.kind === 'long')) expect(p.seconds, p.id).toBeLessThanOrEqual(480); // 讀解 4 分＋考題 4 分
   });
   it('統計最常中的陷阱', () => {
     expect(worstTrap([])).toBeNull();

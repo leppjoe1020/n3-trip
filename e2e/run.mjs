@@ -1,4 +1,5 @@
 // 在真的 Chrome 裡把主要流程走一遍。先 npm run build，再 npm run e2e
+// ENGINE=webkit 改用 Safari 的引擎（npm run e2e:webkit）
 // 需要本機裝有 Chrome；路徑不同時用 CHROME=/path/to/chrome 指定
 import { chromium } from 'playwright-core';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -6,13 +7,15 @@ import { preview } from 'vite';
 
 const server = await preview({ preview: { port: 4199, strictPort: true }, logLevel: 'error' });
 const URL_ = `http://localhost:4199${server.config.base}`;
-const browser = await chromium.launch({
+const WEBKIT = process.env.ENGINE === 'webkit'; // Safari 的引擎，見 webkit.mjs
+const wk = WEBKIT ? await import('./webkit.mjs') : null;
+const browser = wk ? await wk.launch() : await chromium.launch({
   ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' }),
   args: ['--no-sandbox', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
 });
 /** 正式版應該有幾張卡：種子 60 張，加上每個批次檔裡的 */
 const CARDS = 60 + readdirSync('src/data/batches').filter(f => f.endsWith('.json')).reduce((n, f) => n + JSON.parse(readFileSync(`src/data/batches/${f}`, 'utf8')).cards.length, 0);
-let failed = 0;
+let failed = 0, skipped = 0;
 const only = process.argv[2];
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const IPHONE = { ...PHONE, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' };
@@ -29,9 +32,11 @@ async function test(name, opts, fn) {
     let timer;
     await Promise.race([fn(ctx), new Promise((_, no) => { timer = setTimeout(() => no(new Error('超過 90 秒沒跑完')), 90_000); })]);
     clearTimeout(timer);
+    await ctx.flush?.();
     if (errors.length) throw new Error(`瀏覽器回報錯誤：${errors.join('｜')}`);
     console.log(`通過  ${name}（${((Date.now() - t0) / 1000).toFixed(1)} 秒）`);
   } catch (e) {
+    if (wk && e instanceof wk.Skip) { skipped++; console.log(`略過  ${name}（${e.message}）`); await ctx.close(); return; }
     failed++;
     console.log(`失敗  ${name}\n      ${String(e.message).split('\n').slice(0, 6).join('\n      ')}`);
   }
@@ -455,6 +460,7 @@ await test('沒有 IndexedDB：改用記憶體，照樣能用並提醒', {}, asy
   await ctx.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get: () => undefined }));
   const p = await open(ctx, '#cards');
   await p.waitForSelector('text=這個視窗不能存檔');
+  await p.waitForSelector('text=點一下翻面');
   await p.keyboard.press(' ');
   await p.waitForSelector('[aria-label="評分"]');
   const left = await inQueue(p);
@@ -491,6 +497,29 @@ await test('沒有日語語音：改播內建音檔；離線重開也能用、�
   await p.waitForSelector('button[aria-label="停止播放"]', { state: 'detached', timeout: 12_000 });
   eq(await p.locator('text=這台裝置現在播不出日語').count(), 0, '離線也播得出來');
   for (const h of ['home', 'warmup', 'cards', 'anime', 'trip-m07', 'studio-shadow', 'studio-dictation', 'studio-split', 'listen', 'quiz', 'exam', 'gaps', 'me']) { await go(p, h); await p.waitForSelector('main h1'); await p.waitForTimeout(150); eq(await p.locator('text=這一頁出錯了').count(), 0, `離線開 #${h}`); }
+});
+
+await test('從主畫面的圖示打開：不再提醒安裝；斷網也開得起來，練的進度存得住', IPHONE, async ctx => {
+  await ctx.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+  const start = new URL(JSON.parse(readFileSync('dist/manifest.webmanifest', 'utf8')).start_url, URL_).href;
+  const p = await ctx.newPage();
+  await p.goto(start);
+  await p.waitForSelector('main h1');
+  await p.waitForSelector('text=考試 7 月 4 日'); // 首頁整頁都畫完了
+  eq(await p.locator('text=先加到主畫面，再開始練').count(), 0, '已經在主畫面，不用再提醒');
+  await p.evaluate(() => navigator.serviceWorker.ready.then(() => 1));
+  await p.waitForTimeout(600);
+  await ctx.setOffline(true);
+  await p.goto(start);
+  await p.waitForSelector('main h1');
+  await go(p, 'cards');
+  await p.waitForSelector('text=點一下翻面');
+  await p.keyboard.press(' ');
+  await p.keyboard.press('3');
+  await p.waitForTimeout(400);
+  await p.reload();
+  await p.waitForSelector('main h1');
+  eq((await table(p, 'cards')).length, 1, '斷網時練的也存下來');
 });
 
 await test('拆句：沒有日語語音時，點單一詞塊也有聲音，倒疊能中途停止', {}, async ctx => {
@@ -534,7 +563,7 @@ await test('跟讀：倒數、播放、換你說；錄音會放掉麥克風', {}
   await p.waitForSelector('text=先聽', { timeout: 8000 });
   await p.waitForSelector('text=換你說', { timeout: 15_000 });
   await p.waitForSelector('text=再跟一輪', { timeout: 15_000 });
-  await p.evaluate(() => { const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async c => (window.__s = await g(c)); });
+  await p.evaluate(() => { const P = MediaDevices.prototype, g = P.getUserMedia; P.getUserMedia = async function (c) { return (window.__s = await g.call(this, c)); }; });
   await p.getByRole('button', { name: '錄一次自己的' }).click();
   await p.waitForSelector('text=說完了，停止錄音');
   await p.waitForTimeout(900);
@@ -620,5 +649,5 @@ await test('每一頁在 320、390、700、1200 px 都沒有左右捲動', {}, a
 
 await browser.close();
 await server.httpServer.close();
-console.log(failed ? `${failed} 項失敗` : '全部通過');
+console.log(`${WEBKIT ? 'WebKit：' : ''}${failed ? `${failed} 項失敗` : '全部通過'}${skipped ? `，${skipped} 項用不到的略過` : ''}`);
 process.exit(failed ? 1 : 0);

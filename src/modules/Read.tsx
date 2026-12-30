@@ -1,12 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { evidence, nextPassage, visible, worstTrap } from '../core/reading.ts';
+import { LONG_COVERS, evidence, nextPassage, visible, worstTrap } from '../core/reading.ts';
 import type { Chunk } from '../core/ruby.ts';
 import { passages as every } from '../data/content.ts';
 import { TRAPS, type Passage, type PassageDoc, type PassageLine, type ReadingQuestion, type Trap } from '../data/types.ts';
 import { cardId, enroll, finishStation, saveRead, submit } from '../store/actions.ts';
 import { db } from '../store/db.ts';
-import { useReads } from '../store/hooks.ts';
+import { usePlan, useReads } from '../store/hooks.ts';
 import { useLibrary } from '../store/library.ts';
 import { useOpen } from '../store/mock.ts';
 import { setPrefs, usePrefs } from '../store/prefs.ts';
@@ -36,7 +36,8 @@ export function Read({ arg }: { arg: string }) {
   const open = useOpen();
   const passages = useMemo(() => visible(every, open ?? new Set()), [open]);
   const p = passages.find(x => x.id === arg);
-  const next = done && open ? nextPassage(passages, done).id : null;
+  const roomy = usePlan().stops.some(s => s.station === LONG_COVERS && !s.done);
+  const next = done && open ? nextPassage(passages, done, roomy).id : null;
   useEffect(() => { if (arg === 'next' && next) location.replace(`#read-${next}`); }, [arg, next]);
   if (p) return <Paper key={p.id} p={p} />;
   if (!next || !done || arg === 'next') return <PageHead title="讀解" line="read" />;
@@ -107,6 +108,9 @@ function Paper({ p }: { p: Passage }) {
   const since = useRef(0);
   const { mode } = usePrefs();
   const q = p.questions[n];
+  // 長文抵讀解和考題兩站，前提是今天的考題還沒做
+  const quizLeft = usePlan().stops.some(s => s.station === LONG_COVERS && !s.done);
+  const covers = p.kind === 'long' && quizLeft;
 
   const choose = (i: number) => {
     if (picks[n] !== null) return;
@@ -118,7 +122,7 @@ function Paper({ p }: { p: Passage }) {
     if (now.some(x => x === null)) return;
     const chosen = p.questions.map((x, k) => x.options[now[k]!]);
     void saveRead({ id: p.id, ok: chosen.filter(x => x.ok).length, total: chosen.length, secs: secs.current, traps: chosen.flatMap(x => (x.trap ? [x.trap] : [])) });
-    void finishStation('read');
+    void finishStation('read').then(() => (covers ? finishStation(LONG_COVERS) : undefined));
   };
   const jump = (k: number) => {
     const l = evidence(p, k + 1)[0];
@@ -134,7 +138,7 @@ function Paper({ p }: { p: Passage }) {
 
   return (
     <>
-      <PageHead title={p.title_zh} line="read" back={{ hash: 'read', zh: '全部文章' }} sub={`${KIND[p.kind]}，${p.questions.length} 題。建議 ${clock(p.seconds)}內讀完並作答。`} />
+      <PageHead title={p.title_zh} line="read" back={{ hash: 'read', zh: '全部文章' }} sub={`${KIND[p.kind]}，${p.questions.length} 題。建議 ${clock(p.seconds)}內讀完並作答。${covers && !finished ? '比較長，今天的考題那一站就不用做了。' : ''}`} />
       <p className="mb-4 flex flex-wrap items-center gap-x-3 text-sm text-sub">
         {mode === 'blind'
           ? '考試模式：沒有假名，不會唸的詞點一下可以偷看。'
