@@ -87,12 +87,15 @@ class Locator {
   /** 等到只剩一個、看得到、沒停用，再做事 */
   async ready(state = ['visible', 'enabled'], timeout = this.page.timeout) {
     const end = Date.now() + timeout;
-    for (let why = '找不到'; ; await sleep(40)) {
+    for (let why = '找不到'; ; await sleep(this.page.nap)) {
       const r = await this.page.query(this.selector, `els.length > 1 ? 'many' : !els[0] ? null : (${JSON.stringify(state)}.map(s => { const r = window.__pw.elementState(els[0], s); return r.matches ? '' : s; }).filter(Boolean).join() || els[0])`).catch(e => { if (Date.now() > end) throw e; return null; });
       if (r?.[ELEMENT]) return r;
       if (r === 'many') throw new Error(`strict mode：${this.selector} 找到不只一個`);
       if (r) why = `不是 ${r}`;
-      if (Date.now() > end) throw new Error(`等不到 ${this.selector}（${why}）`);
+      if (Date.now() > end) {
+        const at = await this.page.evaluate('[location.hash, document.querySelector("main")?.innerText.replace(/\\s+/g, " ").slice(0, 90)].join(" ")').catch(() => '');
+        throw new Error(`等不到 ${this.selector}（${why}）。畫面停在：${at}`);
+      }
     }
   }
   async click() {
@@ -100,7 +103,12 @@ class Locator {
     for (;;) {
       const el = await this.ready();
       await this.page.run(CENTER, [el]);
-      try { return await this.page.cmd('POST', `/element/${el[ELEMENT]}/click`, {}); } catch (e) { if (Date.now() > end || !/intercept|stale|interact/.test(e.message)) throw e; await sleep(60); }
+      try { return await this.page.cmd('POST', `/element/${el[ELEMENT]}/click`, {}); } catch (e) {
+        // 點下去之後按鈕就消失的，WebDriver 會回報「元素不見了」。真的有收到點擊就算數，不要再點一次
+        if (await this.page.evaluate('window.__clicked === true').catch(() => false)) return;
+        if (Date.now() > end || !/intercept|stale|interact/.test(e.message)) throw e;
+        await sleep(60);
+      }
     }
   }
   /** 手指點：先送觸控事件，再用瀏覽器自己的點擊（這樣才算「使用者動作」，聲音才播得出來）。觸控被頁面擋下時，瀏覽器不會再點 */
@@ -129,7 +137,8 @@ class Locator {
   }
 }
 /** 底部導覽列、頂部狀態列會蓋住東西；真人會先捲開再點 */
-const CENTER = `const e = arguments[0], r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+const CENTER = `window.__clicked = false; arguments[0].addEventListener('click', () => { window.__clicked = true; }, { once: true, capture: true });
+  const e = arguments[0], r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
   if (!hit || !(e.contains(hit) || hit.contains(e))) e.scrollIntoView({ block: 'center', behavior: 'instant' });
   return new Promise(ok => setTimeout(ok, 30));`;
 const has = (o = {}) => (o.hasText === undefined ? '' : ` >> internal:has-text=${escapeForTextSelector(o.hasText, false)}`);
@@ -147,6 +156,8 @@ class Page {
   }
   on(name, f) { (this.on1[name] ??= []).push(f); }
   setDefaultTimeout(ms) { this.timeout = ms; }
+  /** 多久問一次。用假時鐘時要問得慢：WebDriver 每問一次都會動到頁面的計時器，問太密，假時鐘永遠輪不到往前走 */
+  get nap() { return this.ctx.logs.length ? 300 : 40; }
   /** 一個工作階段只有一個目前視窗，下指令前先切過去 */
   async cmd(method, path, body) {
     if (this.ctx.current !== this) { await this.ctx.cmd('POST', '/window', { handle: this.handle }); this.ctx.current = this; }
@@ -167,7 +178,7 @@ class Page {
   getByPlaceholder(t, o) { return this.locator(by.getByPlaceholderSelector(t, o)); }
   async until(what, test, timeout = this.timeout) {
     const end = Date.now() + timeout;
-    for (;; await sleep(40)) {
+    for (;; await sleep(this.nap)) {
       const v = await test().catch(e => { if (Date.now() > end || e instanceof Skip) throw e; return null; });
       if (v) return v;
       if (Date.now() > end) throw new Error(`Timeout ${timeout}ms：${what}`);

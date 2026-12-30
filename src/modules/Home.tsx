@@ -89,7 +89,7 @@ export function Home() {
               })}
             </ol>
             <p className="text-sm md:text-right">
-              {left > 0 ? <>離考試還有 <b className="text-2xl tabular-nums leading-none">{left}</b> 天</> : left === 0 ? <b>今天就是考試日，准考證帶了嗎？</b> : <>考試日已過，<a href="#me" className="font-bold underline">設定下一次</a></>}
+              {left > 0 ? <>離 {Number(examDate.slice(5, 7))}/{Number(examDate.slice(8))} 考試還有 <b className="text-2xl tabular-nums leading-none">{left}</b> 天</> : left === 0 ? <b>今天就是考試日，准考證帶了嗎？</b> : <>考試日已過，<a href="#me" className="font-bold underline">設定下一次</a></>}
               {verdict && left >= 0 && <a href="#home" onClick={toOutlook} className="flex min-h-10 items-center gap-1 md:justify-end"><span>照這樣下去：<b className="underline">{verdict}</b></span></a>}
               <span className="block text-sub">新教材學過 {learned}／{totalNew(lib)} 張{tomorrow > 0 && `，明天優先複習 ${tomorrow} 張`}</span>
               {seconds < FLOOR_SECONDS && <span className="block text-sub">練滿 3 分鐘，今天就算有來。</span>}

@@ -499,6 +499,29 @@ await test('沒有日語語音：改播內建音檔；離線重開也能用、�
   for (const h of ['home', 'warmup', 'cards', 'anime', 'trip-m07', 'studio-shadow', 'studio-dictation', 'studio-split', 'listen', 'quiz', 'exam', 'gaps', 'me']) { await go(p, h); await p.waitForSelector('main h1'); await p.waitForTimeout(150); eq(await p.locator('text=這一頁出錯了').count(), 0, `離線開 #${h}`); }
 });
 
+await test('從主畫面的圖示打開：不再提醒安裝；斷網也開得起來，練的進度存得住', IPHONE, async ctx => {
+  await ctx.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+  const start = new URL(JSON.parse(readFileSync('dist/manifest.webmanifest', 'utf8')).start_url, URL_).href;
+  const p = await ctx.newPage();
+  await p.goto(start);
+  await p.waitForSelector('main h1');
+  await p.waitForSelector('text=考試 7 月 4 日'); // 首頁整頁都畫完了
+  eq(await p.locator('text=先加到主畫面，再開始練').count(), 0, '已經在主畫面，不用再提醒');
+  await p.evaluate(() => navigator.serviceWorker.ready.then(() => 1));
+  await p.waitForTimeout(600);
+  await ctx.setOffline(true);
+  await p.goto(start);
+  await p.waitForSelector('main h1');
+  await go(p, 'cards');
+  await p.waitForSelector('text=點一下翻面');
+  await p.keyboard.press(' ');
+  await p.keyboard.press('3');
+  await p.waitForTimeout(400);
+  await p.reload();
+  await p.waitForSelector('main h1');
+  eq((await table(p, 'cards')).length, 1, '斷網時練的也存下來');
+});
+
 await test('拆句：沒有日語語音時，點單一詞塊也有聲音，倒疊能中途停止', {}, async ctx => {
   const p = await open(ctx, '#studio-split');
   await p.waitForSelector('text=換一句');
